@@ -14,6 +14,7 @@ export function Home({data}: {data:Progress;doneLessons:number}) {
   const action=read&&nextLesson?{label:"Продолжить: следующий механизм",route:`learn/${nextLesson.id}`}:read===lessons.length&&read?{label:"Проверить себя на задаче",route:`practice/${pack.config.defaultPracticeId}`}:nextAction;
   return <>
     <div className="page-heading"><div><div className="eyebrow">УЧЕБНЫЙ МАРШРУТ</div><h1>От вопроса бизнеса<br/>к обоснованному решению.</h1><p>Разберите механизм, попробуйте новую задачу и проверьте, где расходится рассуждение.</p></div></div>
+    <p><Link to={`review/${pack.id}`}>Компактное ядро темы</Link> · <Link to="home/FINAL">Подготовка к экзамену</Link></p>
     <section className="hero-card"><div className="hero-content">
       <span className="pill">{pack.id}<span>АКТУАЛЬНАЯ ТЕМА</span></span>
       <h2>{currentTopic.title}</h2><p>{currentTopic.summary}</p>

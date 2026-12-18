@@ -6,10 +6,12 @@ import { QuestionFields } from "./Problem";
 import { calcOperatingNwc } from "../engine/finance";
 export function WorkedExample({
   example,
+  showFirstStep = false,
 }: {
   example: NonNullable<LessonSection["example"]>;
+  showFirstStep?: boolean;
 }) {
-  const [step, setStep] = useState(-1);
+  const [step, setStep] = useState(showFirstStep ? 0 : -1);
   return (
     <div className="worked-example">
       <div className="eyebrow">РАЗБЕРЁМ НА ПРИМЕРЕ</div>

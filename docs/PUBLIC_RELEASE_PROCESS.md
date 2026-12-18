@@ -1,4 +1,4 @@
-> Release line: v0.5.0. The current owner authorization permits a bounded public-only PR, merge and guarded deployment after exact-SHA gates. Historical v0.3.0/v0.4.0 authorization records are unchanged. See [current release scope](PRE_KR_0_5_RELEASE.md) and [PROJECT_STATUS](PROJECT_STATUS.md); actual deployment is established by Actions/build-info, not this document.
+> Предыдущий выпуск v0.5.0 описан в [релизных заметках](PRE_KR_0_5_RELEASE.md). Линия v0.6.0 готовится для отдельного принятия владельцем. Фактическое размещение проверяется по Actions и build-info.
 
 # Public beta release process
 

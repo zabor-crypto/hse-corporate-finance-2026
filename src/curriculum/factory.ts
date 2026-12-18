@@ -216,11 +216,12 @@ export function createCurriculumRegistry(
       lessonId: p.lessonId,
       difficulty: p.difficulty,
       kind: p.type,
+      ...(p.answerFormat ? { answerFormat: p.answerFormat } : {}),
       formulaIds: p.formulaIds,
       sectionId: p.theorySectionId
         ? `${p.lessonId}/${p.theorySectionId}`
         : undefined,
-      stageIds: p.options ? ["selection"] : p.stages.map((s) => s.id),
+      stageIds: p.answerFormat === "free-text" ? ["reasoning"] : p.options ? ["selection"] : p.stages.map((s) => s.id),
       reviewStatus: (published ? "PUBLISHED" : "DRAFT") as PublicationStage,
       availability: (published ? "available" : "unavailable") as
         "available" | "unavailable",

@@ -1,0 +1,50 @@
+/* The same mathematical content is used on screen and on three A4 pages. */
+.formula-sheets .sheet-picker { display:flex;flex-wrap:wrap;gap:.7rem 1.2rem;margin:1rem 0; }
+.formula-sheets .study-sheet { scroll-margin-top:7rem;margin-block:1.5rem;padding:1.4rem; }
+.formula-sheets .sheet-heading { display:flex;justify-content:space-between;align-items:start;gap:1rem;border-bottom:2px solid currentColor;padding-bottom:.6rem; }
+.formula-sheets .sheet-heading p { margin:0 0 .25rem;font-size:.78rem;letter-spacing:.02em; }
+.formula-sheets .sheet-heading h2 { margin:0;font-size:1.65rem; }
+.formula-sheets .sheet-number { white-space:nowrap;font-weight:700; }
+.formula-sheets .sheet-convention { font-size:.85rem;margin:.6rem 0; }
+.formula-sheets .sheet-formula-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem; }
+.formula-sheets .sheet-formula-group { min-width:0;border:1px solid #cbd5cc;border-radius:.25rem;padding:.65rem;break-inside:avoid; }
+.formula-sheets .sheet-formula-group h3 { margin:0 0 .4rem;font-size:1rem; }
+.formula-sheets .sheet-formula-group p { margin:.35rem 0;font-size:.85rem;line-height:1.4; }
+.formula-sheets .sheet-equations .math-scroll { padding:0;min-height:0;margin:.15rem 0;background:transparent;border:0; }
+.formula-sheets .sheet-equations .katex-display { margin:.25em 0;text-align:left; }
+.formula-sheets .sheet-equations .katex-display>.katex { text-align:left; }
+.formula-sheets .sheet-equations .katex { font-size:1.05em; }
+.formula-sheets .sheet-equations .math-scroll::after { display:none; }
+.formula-sheets .sheet-symbols { color:#243a2a; }
+.formula-sheets .sheet-footnote { margin-top:.65rem;font-size:.75rem; }
+.formula-sheets .sheet-web-navigation { margin-top:1rem; }
+.formula-sheets .sheet-web-navigation li { margin-block:.4rem; }
+@media(max-width:700px){
+ .formula-sheets .sheet-formula-grid{grid-template-columns:minmax(0,1fr);}
+ .formula-sheets .study-sheet{padding:1rem;}
+ .formula-sheets .sheet-heading h2{font-size:1.3rem;}
+}
+@page cflos-reference { size:A4;margin:10mm; }
+@media print {
+ body:has(.formula-sheets){page:cflos-reference;background:#fff;color:#000;}
+ .formula-sheets{background:#fff;}
+ body:has(.formula-sheets) :is(.shell,.workspace,main){display:block;margin:0;padding:0;width:auto;max-width:none;min-height:0;height:auto;background:#fff;}
+ body:has(.formula-sheets) :is(.sidebar,.mobile-menu,.topbar,.skip,footer,.sheets-controls,.sheet-web-navigation,.save-status,#storage-message,.return-link){display:none;}
+ .formula-sheets .study-sheet.panel{page:cflos-reference;box-sizing:border-box;break-after:page;break-before:auto;break-inside:auto;border:0;border-radius:0;box-shadow:none;margin:0;padding:0;background:#fff;color:#000;font:9pt/1.25 Arial,sans-serif;print-color-adjust:exact;}
+ .formula-sheets .study-sheet:last-child{break-after:auto;}
+ .formula-sheets .sheet-heading{padding-bottom:2mm;border-bottom:1pt solid #000;}
+ .formula-sheets .sheet-heading p{font-size:7pt;margin-bottom:1mm;}
+ .formula-sheets .sheet-heading h2{font-size:15pt;line-height:1.15;}
+ .formula-sheets .sheet-number{font-size:11pt;}
+ .formula-sheets .sheet-convention{font-size:7.5pt;line-height:1.2;margin:2mm 0;}
+ .formula-sheets .sheet-formula-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:2mm;}
+ .formula-sheets .sheet-formula-group{padding:1.6mm;border:.5pt solid #777;border-radius:0;break-inside:avoid;}
+ .formula-sheets .sheet-formula-group h3{font:700 9pt/1.15 Arial,sans-serif;margin:0 0 1mm;}
+ .formula-sheets .sheet-formula-group p{font:7.7pt/1.24 Arial,sans-serif;margin:1mm 0 0;}
+ .formula-sheets .sheet-symbols{color:#000;}
+ .formula-sheets .sheet-equations .math-scroll{overflow:visible;font-size:9pt;line-height:1.2;}
+ .formula-sheets .sheet-equations .katex{font-size:1em;}
+ .formula-sheets .sheet-equations .katex-display{margin:1mm 0;}
+ .formula-sheets .study-sheet .sheet-footnote{display:block;break-inside:avoid;margin:1mm 0 0;padding:0;border:0;background:transparent;font:7pt/1.2 Arial,sans-serif;}
+ .formula-sheets a{color:#000;text-decoration:none;}
+}

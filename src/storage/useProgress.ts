@@ -78,6 +78,7 @@ export function useProgress() {
         });
       // Keep the rejection observable through whenSaved without an unhandled global rejection.
       void queue.current.catch(() => {});
+      return queue.current;
     },
     [],
   );
@@ -158,6 +159,17 @@ export function useProgress() {
     },
     [commit],
   );
+  /** Acknowledges this update's actual transaction, never a merely resolved idle queue. */
+  const updateAndSave = useCallback(async (fn: (p: Progress) => Progress): Promise<void> => {
+    if (importing.current) throw Error("Дождитесь завершения импорта или восстановления перед сохранением отметок.");
+    const next = fn(current.current);
+    current.current = next;
+    setData(next);
+    const acknowledgement = commit(next);
+    if (!acknowledgement)
+      throw Error("Постоянное хранилище недоступно. Изменение осталось в памяти; экспортируйте прогресс.");
+    await acknowledgement;
+  }, [commit]);
   const importData = useCallback(
     async (incoming: unknown) => {
       if (importing.current) throw Error("Предыдущий импорт ещё сохраняется.");
@@ -274,6 +286,7 @@ export function useProgress() {
   return {
     data,
     update,
+    updateAndSave,
     notice,
     importData,
     raw,

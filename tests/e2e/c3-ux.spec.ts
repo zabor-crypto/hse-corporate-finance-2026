@@ -51,7 +51,7 @@ for (const engine of ["chromium", "webkit"] as const) {
       const observed = new Set<string>();
       try {
         for (const route of [
-          "home",
+          "home/T3",
           "curriculum",
           `learn/${lessons.find((l) => l.id === "T3-07")?.id ?? lessons[0].id}`,
           "formulas",
@@ -62,7 +62,7 @@ for (const engine of ["chromium", "webkit"] as const) {
         ]) {
           await visit(page, route);
           await fits(page);
-          if (route === "home") {
+          if (route === "home/T3") {
             const column = await page.locator(".hero-content").boundingBox();
             expect(column?.width).toBeGreaterThanOrEqual(180);
           }
@@ -76,14 +76,14 @@ for (const engine of ["chromium", "webkit"] as const) {
             );
             observed.add(href);
           }
-          if (["home", "curriculum"].includes(route)) {
+          if (["home/T3", "curriculum"].includes(route)) {
             const axe = await new AxeBuilder({ page })
               .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
               .analyze();
             expect(axe.violations).toEqual([]);
           }
           if (
-            ["home", "curriculum"].includes(route) ||
+            ["home/T3", "curriculum"].includes(route) ||
             route.startsWith("learn/")
           ) {
             await page.evaluate(async () => {
@@ -147,7 +147,7 @@ for (const engine of ["chromium", "webkit"] as const) {
         await expect(page.locator("main h1")).toHaveText(
           "Каждая ошибка — следующий шаг.",
         );
-        await visit(page, "home");
+        await visit(page, "home/T3");
         // Establish an explicit starting point, then exercise the actual skip-link keyboard action.
         // WebKit follows the host's tab-to-links preference; that preference is not a product defect.
         await page.locator(".skip").focus();

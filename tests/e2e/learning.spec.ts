@@ -45,8 +45,11 @@ test("Pages subdirectory loads assets, version, navigation and keyboard skip lin
   await page.keyboard.press("Enter");
   await expect(page.locator("main")).toBeFocused();
   expect(new URL(page.url()).hash).toBe(originalHash);
-  await page.locator(".hero-content a.button").click();
-  await expect(page).toHaveURL(/#\/learn\/T4-01$/);
+  await expect(page.getByRole("heading", { name: "Подготовка к экзамену 28 декабря" })).toBeVisible();
+  await page.locator('main a[href="#/review/T4"]').click();
+  await expect(page).toHaveURL(/#\/review\/T4$/);
+  await page.getByRole("link", { name: "Начать самостоятельную задачу" }).click();
+  await expect(page).toHaveURL(/#\/practice\/T4-L2-01$/);
   await noPageOverflow(page);
 });
 
@@ -113,6 +116,6 @@ test("unknown routes and IDs remain recoverable", async ({ page }) => {
   }
   await page.goto("#/home");
   await expect(
-    page.getByRole("heading", { name: /От вопроса бизнеса/ }),
+    page.getByRole("heading", { name: "Подготовка к экзамену 28 декабря" }),
   ).toBeVisible();
 });

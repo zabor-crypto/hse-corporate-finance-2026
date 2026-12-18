@@ -69,7 +69,9 @@ test("two early NPV/PI calculations and MPI explanation remain self-contained wi
   await page.getByRole('button',{name:'Проверить ответ',exact:false}).click();await expect(page.locator('.feedback')).toContainText('100%');
   await go(page,'learn/T4-04/repeat-eaa');
   const example=page.locator('.worked-example').filter({has:page.getByRole('heading',{name:'Те же станки: годовая сумма и индекс MPI',exact:true})});
-  await example.getByRole('button',{name:'Показать пошаговый разбор',exact:false}).click();
+  const reveal = example.getByRole('button',{name:'Показать пошаговый разбор',exact:false});
+  if(await reveal.count())await reveal.click();
+  await expect(example).toContainText('ШАГ 1');
   await example.getByRole('button',{name:'Далее',exact:false}).click();
   await expect(example).toContainText('1,05942366');await expect(example).toContainText('5,94236579%');
   await example.getByRole('button',{name:'Далее',exact:false}).click();await expect(example).toContainText('4,38948269%');

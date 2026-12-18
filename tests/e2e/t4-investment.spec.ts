@@ -9,7 +9,7 @@ const advancedKeys=JSON.parse(readFileSync(new URL("../fixtures/t4-advanced-inde
 const go=async(page:import('@playwright/test').Page,route:string)=>{await page.goto(`./#/${route}`);await expect(page.locator('main h1').first()).toBeVisible();};
 test("lesson → wrong decision → targeted help → new task → author mock → portable result",async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await go(page,'home');await expect(page.locator('.hero-card')).toContainText('Инвестиционная оценка');
+ await go(page,'home/T4');await expect(page.locator('.hero-card')).toContainText('Инвестиционная оценка');
  await go(page,'learn/T4-02');await expect(page.locator('h1')).toContainText('Что проект стоит сегодня');
  await page.locator('a[href="#/practice/T4-A04"]').first().click();
  await page.locator('[id="T4-A04-npv"]').fill('0');await page.getByLabel(/^Единица ответа:/).first().selectOption('million-rub');

@@ -69,7 +69,7 @@ export interface Progress {
     timestamp: string;
     checkedIndices: number[];
   }[];
-  returnContext?: { route: string; problemId: string; targetRoute?: string } | null;
+  returnContext?: { route: string; problemId: string; targetRoute?: string; scrollY?: number } | null;
   errorReviews?: {
     answerId: string;
     stageId: string;
@@ -135,6 +135,10 @@ export function validProblemSnapshot(x: unknown): boolean {
         typeof x.reasoning.prompt === "string" &&
         strings(x.reasoning.rubric) &&
         typeof x.reasoning.sampleAnswer === "string")) &&
+    (x.answerFormat === undefined ||
+      (x.answerFormat === "free-text" && x.type === "steps" &&
+        Array.isArray(x.stages) && x.stages.length === 0 && object(x.reasoning) &&
+        strings(x.reasoning.rubric) && x.reasoning.rubric.length >= 2 && x.reasoning.rubric.length <= 4)) &&
     Array.isArray(x.stages) &&
     x.stages.every(
       (s) =>
@@ -153,6 +157,10 @@ function coherentAttempt(a: Record<string, unknown>): boolean {
   const snapshot = a.problemSnapshot as Record<string, unknown>;
   if (snapshot.id !== a.problemId || snapshot.version !== a.version)
     return false;
+  if (snapshot.answerFormat === "free-text")
+    return a.gradingProtocol === "ready-free-text-v1" && a.score === 0 &&
+      a.objectiveScore === undefined && a.assessedStageIds === undefined &&
+      Array.isArray(a.stageResults) && a.stageResults.length === 0;
   // Schema1 legacy records may omit exact assessed IDs; preserve that format.
   if (a.assessedStageIds === undefined) return true;
   const assessed = a.assessedStageIds as string[];
@@ -232,7 +240,9 @@ export function validProgress(x: unknown): x is Progress {
     x.returnContext !== null &&
     (!object(x.returnContext) ||
       typeof x.returnContext.route !== "string" ||
-      typeof x.returnContext.problemId !== "string")
+      typeof x.returnContext.problemId !== "string" ||
+      (x.returnContext.scrollY !== undefined && (typeof x.returnContext.scrollY !== "number" ||
+        !Number.isFinite(x.returnContext.scrollY) || x.returnContext.scrollY < 0)))
   )
     return false;
   if (
@@ -393,7 +403,9 @@ export function mergeProgress(current: Progress, incoming: unknown): Progress {
     ].filter(
       (e, i, a) =>
         a.findIndex(
-          (x) => x.answerId === e.answerId && x.timestamp === e.timestamp,
+          (x) => x.answerId === e.answerId && x.timestamp === e.timestamp &&
+            ((records.get(e.answerId)?.problemSnapshot as {answerFormat?:string}|undefined)?.answerFormat !== "free-text" ||
+              JSON.stringify(x.checkedIndices) === JSON.stringify(e.checkedIndices)),
         ) === i,
     ),
     returnContext: current.returnContext ?? incoming.returnContext ?? null,
@@ -463,15 +475,22 @@ function mergeExposures(
 export function objectiveScore(record: AnswerRecord) {
   return record.objectiveScore ?? record.score;
 }
+export function latestReasoningReview(data: Progress, answerId: string) {
+  return (data.reasoningReviews ?? []).filter(r=>r.answerId===answerId).reduce<NonNullable<Progress["reasoningReviews"]>[number] | undefined>(
+    (last,r)=>!last||Date.parse(r.timestamp)>=Date.parse(last.timestamp)?r:last,undefined);
+}
 export function reasoningStatus(record: AnswerRecord, data: Progress) {
   const rubric = (
     record.problemSnapshot as { reasoning?: { rubric?: unknown[] } }
   )?.reasoning?.rubric;
   const submitted = !!record.userResponse.values.reasoning?.trim();
+  const reviews = (record.problemSnapshot as {answerFormat?: string})?.answerFormat === "free-text"
+    ? [latestReasoningReview(data,record.id)].filter((r): r is NonNullable<typeof r> => !!r)
+    : (data.reasoningReviews ?? []);
   const reviewed =
     submitted &&
     rubric?.length &&
-    (data.reasoningReviews ?? []).some(
+    reviews.some(
       (r) =>
         r.answerId === record.id &&
         new Set(r.checkedIndices).size === rubric.length &&

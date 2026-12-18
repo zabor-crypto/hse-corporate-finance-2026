@@ -1,3 +1,4 @@
+import { coverageFor } from "../exam/coverage";
 import { getActivePack } from "../runtime";
 import { useState } from "react";
 import type { Problem } from "../content/types";
@@ -5,7 +6,7 @@ import type { AnswerRecord, Draft, Mode, Progress } from "../storage/progress";
 import { reasoningStatus, draftKey } from "../storage/progress";
 import { assessedStages, gradeAttempt } from "../engine/grading/attempt";
 import { unitPolicy, units } from "../engine/grading/units";
-import { Link, pct } from "./Common";
+import { Link, pct, emptyDraft } from "./Common";
 import { remedyRouteFor } from "../curriculum/errors";
 import { answerFeedback } from "../pedagogy/feedback";
 export const grade = gradeAttempt;
@@ -22,6 +23,11 @@ export function QuestionFields({
   disabled?: boolean;
   mode?: Mode;
 }) {
+  const assessed = assessedStages(p, mode);
+  // This changes the visual sequence only. Historic assessment and snapshot order is preserved.
+  const stages = p.id === "T4-A09" && mode !== "study" && p.independent
+    ? p.independent.stageIds.flatMap(id => assessed.filter(stage => stage.id === id))
+    : assessed;
   return (
     <>
       {p.options?.map((o) => (
@@ -50,7 +56,7 @@ export function QuestionFields({
           <span>{o.label}</span>
         </label>
       ))}
-      {assessedStages(p, mode).map((s, i) => {
+      {stages.map((s, i) => {
         const policy = unitPolicy(s.unit);
         return (
           <div className="answer-stage" key={s.id}>
@@ -95,8 +101,7 @@ export function QuestionFields({
               </select>
             </div>
             <small>
-              Допуск ±{s.tolerance} {s.unit}; при смене единицы он
-              пересчитывается. Десятичная запятая допустима.
+              Допуск ±{s.tolerance.toLocaleString("ru-RU", {maximumFractionDigits: 10})} {s.unit === "млн ₽" && s.label.includes("в год") ? "млн ₽ в год" : s.unit}. При выборе другой единицы допуск пересчитывается. Десятичная запятая допустима.
             </small>
           </div>
         );
@@ -220,8 +225,44 @@ export function Feedback({
   update?: (fn: (p: Progress) => Progress) => void;
   returnRoute?: string;
 }) {
-  const theoryRoute = remedyRouteFor(p.id, getActivePack().registry, p, result.stageResults.find(s => !s.correct)?.id)
+  const coverage = coverageFor(p.id);
+  const failedStage = result.stageResults.find(stage => !stage.correct)?.id;
+  const theoryRoute = remedyRouteFor(p.id, getActivePack().registry, p, failedStage)
     ?? `learn/${p.lessonId}`;
+  const openReference = (targetRoute: string) => {
+    if (!update || !returnRoute) return;
+    update(state => {
+      const returnContext = { route: returnRoute, problemId: p.id, targetRoute, scrollY: window.scrollY };
+      if (!returnRoute.startsWith("practice/")) return { ...state, returnContext };
+      const key = `${p.id}@${p.version}`;
+      const old = state.exposures?.[key];
+      const mode = returnRoute.endsWith("/study") ? "study" : "practice";
+      const draft = draftKey(mode, p.id, p.version);
+      return {
+        ...state,
+        returnContext,
+        drafts: {
+          ...state.drafts,
+          [draft]: { ...(state.drafts[draft] ?? emptyDraft()), assistanceUsed: true },
+        },
+        exposures: {
+          ...state.exposures,
+          [key]: {
+            firstSeenAt: old?.firstSeenAt ?? new Date().toISOString(),
+            modes: old?.modes ?? [mode],
+            assistanceUsed: true,
+          },
+        },
+      };
+    });
+  };
+  const next = data && coverage
+    .filter(skill => skill.practice === p.id || skill.transfer === p.id || p.id.startsWith("FINAL-"))
+    .map(skill => skill.practice === p.id ? skill.transfer : skill.practice)
+    .find(id => id && id !== p.id
+      && !data.answers.some(answer => answer.problemId === id)
+      && !Object.keys(data.exposures ?? {}).some(key => key.startsWith(id + "@")));
+  const sheetRoute = coverage.length ? `review/${coverage[0].topicId}/${coverage[0].id}` : null;
   const [checked, setChecked] = useState<number[]>([]);
   const state = data
     ? reasoningStatus(result, data)
@@ -237,6 +278,11 @@ export function Feedback({
       <p>
         {statusLabels[state]}. Автоматический балл не подтверждает понимание; программа не проверяет содержание объяснения.
       </p>
+      {result.assessmentContext && <p>{result.assessmentContext.assistanceUsed ? "В этой попытке использовалась помощь." : "В этой попытке обращение к помощи не отмечено."}</p>}
+      {sheetRoute && <p>
+        {result.mode !== "exam" && `Лист A4 №${coverage[0].sheet} · `}
+        <Link to={sheetRoute} onClick={() => openReference(sheetRoute)}>Справочник по механизму</Link>
+      </p>}
       {result.unitsStatus === undefined && (
         <p>Историческая запись: единицы ответа отдельно не проверялись.</p>
       )}
@@ -311,45 +357,12 @@ export function Feedback({
         <div className="diagnostic">
           <Link
             to={theoryRoute}
-            onClick={() => {
-              if (!update || !returnRoute) return;
-              update((state) => {
-                const key = `${p.id}@${p.version}`,
-                  old = state.exposures?.[key],
-                  practice = returnRoute.startsWith("practice/"),
-                  draft = draftKey("practice", p.id, p.version);
-                return {
-                  ...state,
-                  returnContext: { route: returnRoute, problemId: p.id, targetRoute: theoryRoute },
-                  ...(practice
-                    ? {
-                        drafts: {
-                          ...state.drafts,
-                          [draft]: {
-                            ...(state.drafts[draft] ?? {
-                              values: {},
-                              selected: [],
-                            }),
-                            assistanceUsed: true,
-                          },
-                        },
-                        exposures: {
-                          ...state.exposures,
-                          [key]: {
-                            firstSeenAt:
-                              old?.firstSeenAt ?? new Date().toISOString(),
-                            modes: old?.modes ?? ["practice"],
-                            assistanceUsed: true,
-                          },
-                        },
-                      }
-                    : {}),
-                };
-              });
-            }}
+            onClick={() => openReference(theoryRoute)}
           >
             Вернуться к экономической логике
           </Link>
+          {coverage.length > 0 && (next ? <p><Link to={`practice/${next}`}>Новая задача на этот механизм</Link></p> :
+            <p>В компактном ядре нет другой невиданной постановки на этот шаг. Сверьте разбор перед повтором.</p>)}
         </div>
       )}
     </div>

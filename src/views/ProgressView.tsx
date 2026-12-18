@@ -1,3 +1,4 @@
+import { isFreeTextRecord, freeReviewIndices } from "../exam/ready-answer";
 import { transferEvidence, reasoningStatus } from "../storage/progress";
 import { ErrorLog } from "../components/ErrorLog";
 import { useEffect, useRef, useState } from "react";
@@ -72,11 +73,8 @@ export function ProgressView({
   const availableProblems = publishedProblemContent();
   const problems = availableProblems;
   const records = data.answers.filter((a) => a.mode === mode);
-  const current = records.filter((a) =>
-    availableProblems.some(
-      (p) => p.id === a.problemId && p.version === a.version,
-    ),
-  );
+  const currentKeys = new Set(availableProblems.map(problem => `${problem.id}@${problem.version}`));
+  const current = records.filter(answer => currentKeys.has(`${answer.problemId}@${answer.version}`));
   const old = records.length - current.length;
   const latest = new Map<string, AnswerRecord>();
   current.forEach((a) => {
@@ -89,7 +87,8 @@ export function ProgressView({
     )
       latest.set(a.problemId, a);
   });
-  const mistakes = [...latest.values()].filter((a) => a.score < 1);
+  const mistakes = [...latest.values()].filter(answer => !isFreeTextRecord(answer) && answer.score < 1);
+  const objective = [...latest.values()].filter(answer => !isFreeTextRecord(answer));
   const download = () => {
     flushPendingDrafts("export");
     const latest = getCurrent?.() ?? data;
@@ -183,10 +182,10 @@ export function ProgressView({
         </div>
         <div>
           <strong>
-            {[...latest.values()].filter((a) => a.score === 1).length}
+            {objective.filter(answer => answer.score === 1).length}
           </strong>
           <p>
-            из {availableProblems.length} доступных заданий: последний ответ
+            из {availableProblems.filter(problem => problem.answerFormat !== "free-text").length} объективно проверяемых заданий: последний ответ
             верен
           </p>
         </div>
@@ -245,9 +244,11 @@ export function ProgressView({
         ) : (
           <>
             <h3>
-              {current.length
-                ? "Все последние ответы верны"
-                : "В выбранной теме пока нет текущих попыток"}
+              {objective.length
+                ? latest.size === objective.length ? "Все последние ответы верны" : "Все последние проверяемые ответы верны"
+                : current.length
+                  ? "Сохранены свободные ответы для самопроверки"
+                  : "В выбранной теме пока нет текущих попыток"}
             </h3>
             <p>После первой попытки вы увидите результат по каждому шагу.</p>
             <Link to="practice" className="text-link">
@@ -295,7 +296,7 @@ export function ProgressView({
                   {a.problemId} · v{a.version}
                 </b>
                 <span>
-                  {pct(a.score)} ·{" "}
+                  {isFreeTextRecord(a) ? `Свободный ответ · отмечено критериев: ${freeReviewIndices(a, data).length}` : pct(a.score)} ·{" "}
                   {new Date(a.timestamp).toLocaleString("ru-RU")}
                 </span>
                 <HistoryJSON record={a} />

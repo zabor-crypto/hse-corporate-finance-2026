@@ -10,6 +10,8 @@ import type { ModulePack, ModuleManifest } from "./types";
 export * from "./types";
 export { getActivePack, getLoadedPacks, activateModule } from "./store";
 export const moduleManifest: ModuleManifest[] = [
+  { id: "T1", title: "Финансовые решения и стоимость денег", primaryLessonId: "T1-01", problemPrefix: "T1-", formulaPrefix: "T1-F-" },
+  { id: "T2", title: "Оценка финансовых активов и риск", primaryLessonId: "T2-01", problemPrefix: "T2-", formulaPrefix: "T2-F-" },
   {
     id: "T3",
     title: "Финансовая отчётность и анализ",
@@ -24,6 +26,9 @@ export const moduleManifest: ModuleManifest[] = [
     problemPrefix: "T4-",
     formulaPrefix: "T4-F-",
   },
+  { id: "T5", title: "Моделирование и структура капитала", primaryLessonId: "T5-01", problemPrefix: "T5-", formulaPrefix: "T5-F-" },
+  { id: "T6", title: "Оценка бизнеса и опционы", primaryLessonId: "T6-01", problemPrefix: "T6-", formulaPrefix: "T6-F-" },
+  { id: "FINAL", title: "Пробный экзамен", primaryLessonId: "FINAL-01", problemPrefix: "FINAL-", formulaPrefix: "FINAL-F-" },
 ];
 const loaders = import.meta.glob<{ default: ModulePack }>("./*-pack.{ts,tsx}");
 const pending = new Map<string, Promise<ModulePack>>();
@@ -72,6 +77,7 @@ export function moduleIdFromRoute(
       .sort((a, b) => b.length - a.length);
     if (matches[0]) return matches[0].id;
   }
+  if (page === "home" && !id) return "FINAL";
   if (page === "exam" || page === "practice") return "T3";
   if (page === "formulas" && id) return "T3";
   if (page === "ratios") return "T3";

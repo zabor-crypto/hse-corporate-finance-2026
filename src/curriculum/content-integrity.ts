@@ -82,6 +82,13 @@ export function contentLinkFindings(
       )
         errors.push(`${p.id}/${s.id}: invalid numeric contract`);
     }
+    if (p.answerFormat === "free-text" && (
+      p.stages.length > 0 || p.options || p.correctOptionIds || p.independent ||
+      !p.reasoning?.sampleAnswer.trim() || !p.reasoning.prompt.trim() ||
+      p.reasoning.rubric.length < 2 || p.reasoning.rubric.length > 4 ||
+      p.reasoning.rubric.some(criterion => !criterion.trim()) ||
+      new Set(p.reasoning.rubric).size !== p.reasoning.rubric.length
+    )) errors.push(`${p.id}: invalid written response contract`);
     if (
       p.options &&
       (new Set(p.options.map((o) => o.id)).size !== p.options.length ||

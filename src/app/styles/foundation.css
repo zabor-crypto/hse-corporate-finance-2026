@@ -20,6 +20,23 @@ a {
   color: inherit;
   text-decoration: none;
 }
+/* Text links need a visible affordance before hover. */
+a:where([href]:not(.brand, .nav-item, .button, .lesson-card, .problem-row, .skip-link)),
+button.text-link:enabled {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+a[href]:focus-visible,
+button.text-link:enabled:focus-visible {
+  text-decoration-thickness: 2px;
+}
+@media (hover: hover) {
+  a[href]:hover,
+  button.text-link:enabled:hover {
+    text-decoration-thickness: 2px;
+  }
+}
 button,
 input {
   font: inherit;

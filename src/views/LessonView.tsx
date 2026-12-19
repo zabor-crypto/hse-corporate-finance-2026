@@ -31,7 +31,8 @@ export function LessonView({
   const l = publishedLessonContent().find((l) => l.id === id);
   const availableProblems = publishedProblemContent();
   useEffect(() => {
-    if (anchor)
+    // TeachingLesson places the ratio map after its lazy diagram is mounted.
+    if (anchor && (id !== "T3-01" || anchor !== "ratios-map"))
       document.getElementById(anchor)?.scrollIntoView({ behavior: "instant" });
   }, [id, anchor]);
   if (!l)

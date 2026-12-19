@@ -25,7 +25,27 @@ export function TeachingLesson({lesson:l,path,anchor,data,update}:{lesson:Lesson
    // A jump within the short lesson keeps a manually opened reference available.
    if (targetsReference || !anchor) setReferenceOpen(targetsReference);
  }, [anchor, targetsReference]);
- useEffect(()=>{if(anchor&&pendingAnchor.current===anchor){const frame=requestAnimationFrame(()=>{const target=document.getElementById(anchor);if(target){target.scrollIntoView({behavior:"instant"});pendingAnchor.current=undefined;}});return()=>cancelAnimationFrame(frame);}},[anchor,referenceOpen]);
+ const waitsForCashDiagram = l.id === "T3-01" && anchor === "ratios-map";
+ useEffect(() => {
+   if (!anchor || pendingAnchor.current !== anchor) return;
+   const reference = referenceRef.current;
+   const scrollToTarget = () => {
+     if (pendingAnchor.current !== anchor) return;
+     const target = document.getElementById(anchor);
+     // The cash diagram is lazy and expands the page above the ratio map.
+     if (!target || (waitsForCashDiagram && !reference?.querySelector(".causal-diagram"))) return;
+     target.scrollIntoView({ behavior:"instant" });
+     pendingAnchor.current = undefined;
+     observer?.disconnect();
+   };
+   const observer = waitsForCashDiagram ? new MutationObserver(scrollToTarget) : undefined;
+   if (reference) observer?.observe(reference, { childList:true, subtree:true });
+   const frame = requestAnimationFrame(scrollToTarget);
+   return () => {
+     cancelAnimationFrame(frame);
+     observer?.disconnect();
+   };
+ }, [anchor, referenceOpen, waitsForCashDiagram]);
  useEffect(()=>{if(!referenceNavigation||!referenceOpen)return;const frame=requestAnimationFrame(()=>{referenceRef.current?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});referenceRef.current?.querySelector("summary")?.focus({preventScroll:true});});return()=>cancelAnimationFrame(frame);},[referenceNavigation]);
  const enhancements=pack.config.lessonEnhancements?.[l.id];
  const guidedIds = new Set(path.units.flatMap(unit => unit.practiceIds));

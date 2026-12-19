@@ -342,6 +342,49 @@ for (const width of widths)
     });
   });
 
+test("T3-01 ratio map stays in view when the cash diagram loads after the click", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 1000 });
+  const lesson = base + "#/learn/T3-01";
+  const map = lesson + "/ratios-map";
+  const reference = page.locator("#reference-T3-01");
+  const mapHeading = reference.locator("#ratios-map h2");
+  const diagram = reference.locator(".causal-diagram");
+
+  let releaseDiagram!: () => void;
+  const gatedDiagram = new Promise<void>(resolve => { releaseDiagram = resolve; });
+  await page.route("**/assets/CausalDiagram-*.js", async route => {
+    await gatedDiagram;
+    await route.continue();
+  });
+
+  try {
+    await open(page, lesson);
+    const diagramRequested = page.waitForRequest("**/assets/CausalDiagram-*.js");
+    await openLegacyReference(page);
+    await diagramRequested;
+    await reference.locator('nav a[href="#/learn/T3-01/ratios-map"]').click();
+    await expect(page).toHaveURL(map);
+    await expect(reference).toHaveAttribute("open", "");
+    await expect(diagram).toHaveCount(0);
+  } finally {
+    releaseDiagram();
+  }
+
+  await expect(diagram).toBeVisible();
+  await expect(mapHeading).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(lesson);
+  await expect(reference).not.toHaveAttribute("open", "");
+  await page.goForward();
+  await expect(page).toHaveURL(map);
+  await expect(reference).toHaveAttribute("open", "");
+  await expect(mapHeading).toBeInViewport();
+  await page.reload();
+  await expect(page).toHaveURL(map);
+  await expect(reference).toHaveAttribute("open", "");
+  await expect(mapHeading).toBeInViewport();
+});
+
 test("wrong attempt → targeted theory → saved question; negative, tolerance, unit, exact set and zero", async ({
   page,
 }) => {

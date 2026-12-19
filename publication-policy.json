@@ -21,15 +21,14 @@
     "thirdParty": "Dependencies and their font/assets remain under their own licenses; see bundled THIRD_PARTY_NOTICES."
   },
   "candidate": {
-    "version": "0.5.0",
-    "state": "OWNER_AUTHORIZED_AFTER_RELEASE_GATES",
-    "taskId": "CFLOS-0.5-PRE-KR-RELEASE-FOCUS",
-    "baselinePublicMain": "5d4bb1da147946f9208f200bdb6267b94386450a",
-    "inputLocalRC": "bc0a532b7605a147bcbb58a550edaec2bc497552",
-    "publicPushMergeDeployAuthorized": true,
-    "newPullRequestsAuthorized": true,
+    "version": "0.6.0",
+    "state": "LOCAL_REVIEW_PENDING_OWNER_AUTHORIZATION",
+    "taskId": "CFLOS-DEC28-FINAL-POLISH-RELEASE",
+    "baselinePublicMain": "96f69258ab898af19fbb201cd50e78cc59bb221e",
+    "publicPushMergeDeployAuthorized": false,
+    "newPullRequestsAuthorized": false,
     "accountPrivacyChangesAuthorized": false,
-    "note": "Owner authorizes a bounded pre-control-work release only after independent financial review, exact candidate checks, successful Ubuntu CI and protected existing Pages workflow. No private PDFs/student data/evidence, no workflow bypass. Historical v0.3/v0.4 authorizations are unchanged."
+    "note": "The locally prepared release line requires exact-SHA owner authorization, public CI, and guarded deployment."
   },
   "ownerAuthorizationV040": {
     "version": "0.4.0",

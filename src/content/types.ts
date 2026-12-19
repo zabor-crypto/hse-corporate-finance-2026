@@ -97,6 +97,7 @@ export interface Problem {
   prompt: string;
   difficulty: "L1" | "L2" | "L3" | "L4";
   type: "single" | "multi" | "numeric" | "steps";
+  answerFormat?: "free-text";
   objective: string;
   inputs: { label: string; value: string | number; unit: string }[];
   assumptions: string[];

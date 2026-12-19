@@ -118,7 +118,7 @@ for (const width of widths)
     await expect(page.locator(".local-badge")).toContainText(packageVersion);
     const seen = new Set<string>();
     const initial = [
-      "home",
+      "home/T3",
       "curriculum",
       "practice",
       "exam",
@@ -242,7 +242,7 @@ for (const width of widths)
         ).toBe(true);
       }
       if (
-        ["home", "curriculum", "progress", "formulas", "ratios"].includes(
+        ["home/T3", "curriculum", "progress", "formulas", "ratios"].includes(
           path,
         ) ||
         path.startsWith("learn/")
@@ -259,7 +259,7 @@ for (const width of widths)
       }
       if (
         [390, 1440].includes(width) &&
-        (["home", "curriculum"].includes(path) ||
+        (["home/T3", "curriculum"].includes(path) ||
           ["T3-02", "T3-04", "T3-09", "T3-10", "T3-11"].some(
             (id) => path === "learn/" + id,
           ))
@@ -294,7 +294,7 @@ for (const width of widths)
       await fits(page);
       crawled.push(href);
     }
-    await route(page, "home");
+    await route(page, "home/T3");
     await page.locator(".skip").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("main")).toBeFocused();
@@ -341,6 +341,49 @@ for (const width of widths)
       contentType: "application/json",
     });
   });
+
+test("T3-01 ratio map stays in view when the cash diagram loads after the click", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 1000 });
+  const lesson = base + "#/learn/T3-01";
+  const map = lesson + "/ratios-map";
+  const reference = page.locator("#reference-T3-01");
+  const mapHeading = reference.locator("#ratios-map h2");
+  const diagram = reference.locator(".causal-diagram");
+
+  let releaseDiagram!: () => void;
+  const gatedDiagram = new Promise<void>(resolve => { releaseDiagram = resolve; });
+  await page.route("**/assets/CausalDiagram-*.js", async route => {
+    await gatedDiagram;
+    await route.continue();
+  });
+
+  try {
+    await open(page, lesson);
+    const diagramRequested = page.waitForRequest("**/assets/CausalDiagram-*.js");
+    await openLegacyReference(page);
+    await diagramRequested;
+    await reference.locator('nav a[href="#/learn/T3-01/ratios-map"]').click();
+    await expect(page).toHaveURL(map);
+    await expect(reference).toHaveAttribute("open", "");
+    await expect(diagram).toHaveCount(0);
+  } finally {
+    releaseDiagram();
+  }
+
+  await expect(diagram).toBeVisible();
+  await expect(mapHeading).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(lesson);
+  await expect(reference).not.toHaveAttribute("open", "");
+  await page.goForward();
+  await expect(page).toHaveURL(map);
+  await expect(reference).toHaveAttribute("open", "");
+  await expect(mapHeading).toBeInViewport();
+  await page.reload();
+  await expect(page).toHaveURL(map);
+  await expect(reference).toHaveAttribute("open", "");
+  await expect(mapHeading).toBeInViewport();
+});
 
 test("wrong attempt → targeted theory → saved question; negative, tolerance, unit, exact set and zero", async ({
   page,

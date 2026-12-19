@@ -1,3 +1,8 @@
+import { MixedPractice } from "./ExamStudy";
+import { gradeReadyAnswer, isFreeTextProblem } from "../exam/ready-answer";
+import { FreeTextEditor, FreeTextFeedback } from "./exam/ReadyAnswer";
+import { remedyRouteFor } from "../curriculum/errors";
+import { coverageFor, isExamReserve } from "../exam/coverage";
 import { getProblemLabel } from "../pedagogy/problem-labels";
 import { attemptContext } from "../engine/grading/attempt";
 import { GuidedSteps } from "../components/StepByStep";
@@ -7,26 +12,41 @@ import type { Problem } from "../content/types";
 import { draftKey } from "../storage/progress";
 import type { Progress, Draft, Mode, AnswerRecord } from "../storage/progress";
 import { Link, Sources, publishedProblemContent } from "../components/Common";
-import { grade, QuestionFields, ProblemContext, Feedback, Workpad } from "../components/Problem";
+import { QuestionFields, ProblemContext, Feedback, Workpad } from "../components/Problem";
 import { getActivePack } from "../runtime";
 import { useEditableDraft } from "../storage/useEditableDraft";
 export function Practice({
   id,
   catalog=false,
+  initialMode = "practice",
   data,
   update,
   support,
+  returnScroll,
+  saveUpdate,
 }: {
   id?: string;
   catalog?:boolean;
+  initialMode?: Mode;
   data: Progress;
   update: (fn: (p: Progress) => Progress) => void;
-  support: (s: string) => void;
+  support: (s: string, mode?: Mode) => void;
+  returnScroll?: number;
+  saveUpdate?: (fn: (p: Progress) => Progress) => Promise<void>;
 }) {
   const pack=getActivePack();
-  const problems=publishedProblemContent();
+  const problems=publishedProblemContent().filter(problem => !isExamReserve(problem.id));
+  if (pack.id === "FINAL") {
+    if (!id || id === "FINAL") return <MixedPractice data={data}/>;
+    return <section className="panel">
+      <h1>Экзаменационные задания</h1>
+      <p>Условия открываются в выбранной репетиции или диагностике.</p>
+      <Link className="button" to="exam/FINAL">Выбрать пробный экзамен</Link>{" · "}
+      <Link to="exam/FINAL/diagnostic">Короткая диагностика</Link>
+    </section>;
+  }
   const p=problems.find(p=>p.id===id);
-  if(p)return <PracticeQuestion key={p.id} p={p} data={data} update={update} support={support}/>;
+  if(p)return <PracticeQuestion key={p.id} p={p} data={data} update={update} support={support} initialMode={initialMode} returnScroll={returnScroll} saveUpdate={saveUpdate}/>;
   if(!catalog)return <>
     <div className="eyebrow">САМОСТОЯТЕЛЬНАЯ ПРАКТИКА · {pack.id}</div><h1>Выберите один следующий шаг.</h1>
     <section className="panel"><h2>Применить механизм к новой ситуации</h2><p>Начните без подсказки формулы. После ответа вы получите разбор; обращение к помощи будет отмечено отдельно.</p><Link className="button" to={`practice/${pack.config.defaultPracticeId}`}>Начать самостоятельную задачу <ArrowRight size={18}/></Link></section>
@@ -103,6 +123,9 @@ export function Practice({
                           : "Расчёт"}
                   </span>
                   <h3>{getProblemLabel(p)}</h3>
+                  <p>{coverageFor(p.id).some(skill => skill.practice === p.id) ? "Основное задание ядра"
+                    : coverageFor(p.id).some(skill => skill.transfer === p.id) ? "Проверка переноса"
+                    : "Библиотека повторения · дополнительная постановка или углублённый разбор"}</p>
                   <p>{p.objective}</p>
                 </div>
                 <ArrowRight size={19} />
@@ -113,10 +136,20 @@ export function Practice({
     );
   return null;
 }
-function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;update:(fn:(p:Progress)=>Progress)=>void;support:(s:string)=>void}){
-  const formulas=getActivePack().content.formulas;
+function PracticeQuestion({p,data,update,support,initialMode,returnScroll,saveUpdate}:{p:Problem;data:Progress;update:(fn:(p:Progress)=>Progress)=>void;support:(s:string,mode?:Mode)=>void;initialMode:Mode;returnScroll?:number;saveUpdate?: (fn: (p: Progress) => Progress) => Promise<void>}){
+  useEffect(() => {
+    if (returnScroll === undefined) return;
+    const frame = requestAnimationFrame(() => window.scrollTo({ top: returnScroll, behavior: "instant" }));
+    return () => cancelAnimationFrame(frame);
+  }, [returnScroll]);
+  const pack = getActivePack();
+  const formulas = pack.content.formulas;
+  const node = pack.registry.problems.find(problem => problem.id === p.id && problem.version === p.version);
+  const formulaIds = node?.formulaIds ?? p.formulaIds;
+  const firstStage = p.stages[0]?.id ?? (isFreeTextProblem(p) ? "reasoning" : "selection");
+  const theory = remedyRouteFor(p.id, pack.registry, p, firstStage) ?? `learn/${p.lessonId}`;
   const [seenAtEntry]=useState(() => Object.keys(data.exposures ?? {}).some(key => key.split("@")[0] === p.id) || data.answers.some(a => a.problemId === p.id));
-  const [mode,setMode]=useState<Mode>("practice");
+  const [mode,setMode]=useState<Mode>(initialMode);
   const [attempt,setAttempt]=useState<AnswerRecord|null>(null);
   const [message,setMessage]=useState("");
   useEffect(()=>{setAttempt(null);setMessage("");},[p.id,mode]);
@@ -124,6 +157,12 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
   const key = draftKey(mode, p.id, p.version);
   const editor=useEditableDraft({key,saved:data.drafts[key],commit:(k,d)=>update(x=>({...x,drafts:{...x.drafts,[k]:d}}))});
   const draft=editor.draft;
+  const writtenFeedback = isFreeTextProblem(p) && draft.values.reasoning?.trim()
+    ? (attempt ?? data.answers.filter(answer =>
+      answer.mode === mode && answer.problemId === p.id && answer.version === p.version &&
+      answer.userResponse.values.reasoning === draft.values.reasoning
+    ).at(-1))
+    : undefined;
   const change = (d: Draft) => {
     setAttempt(null);
     editor.change(d);
@@ -148,7 +187,7 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
   };
   const assist = (target: string) => {
     markAssistance();
-    support(target);
+    support(target, mode);
   };
   return (
     <>
@@ -156,7 +195,7 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
         <ArrowLeft size={16} /> Все задания
       </Link>
       <div className="eyebrow">
-        {p.topicId} / {p.difficulty} / ВЕРСИЯ {p.version}
+        {p.topicId} / {p.difficulty} / ВЕРСИЯ {p.version} · {seenAtEntry ? "УЖЕ ОТКРЫВАЛОСЬ" : "НОВАЯ ПОСТАНОВКА"}
       </div>
       <div className="page-heading compact">
         <div>
@@ -194,7 +233,7 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
                 setMessage("Сначала введите ответ или выберите вариант.");
                 return;
               }
-              const record = grade(
+              const record = gradeReadyAnswer(
                 p,
                 draft,
                 mode,
@@ -205,7 +244,7 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
               update((x) => ({ ...x, answers: [...x.answers, record] }));
             }}
           >
-            {mode === "study" && p.stages.length > 1 ? (
+            {isFreeTextProblem(p) ? <FreeTextEditor p={p} draft={draft} onChange={change}/> : mode === "study" && p.stages.length > 1 ? (
               <GuidedSteps
                 key={p.id}
                 problem={p}
@@ -233,15 +272,16 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
                 <p>{s.hint}</p>
               </details>
             ))}
-          {attempt && (
+          {writtenFeedback && <FreeTextFeedback record={writtenFeedback} data={data} update={update} saveUpdate={saveUpdate}/>}
+          {attempt && !isFreeTextProblem(p) &&
             <Feedback
               p={p}
               result={attempt}
               data={data}
               update={update}
-              returnRoute={`practice/${p.id}`}
+              returnRoute={`practice/${p.id}${mode === "study" ? "/study" : ""}`}
             />
-          )}
+          }
           <Sources refs={p.sourceRefs} />
         </article>
         <aside className="support-card">
@@ -249,22 +289,23 @@ function PracticeQuestion({p,data,update,support}:{p:Problem;data:Progress;updat
           <h3>Вспомнить логику</h3>
           <p>Черновик сохранится, пока вы разбираетесь в теории.</p>
           {mode === "practice" && !draft.assistanceUsed ? (
-            <button onClick={markAssistance}>
-              Показать опоры · отметить использование помощи
-            </button>
+            <>
+              <button onClick={() => assist(theory)}>Открыть объяснение · отметить помощь</button>
+              <button onClick={markAssistance}>Показать опоры · отметить использование помощи</button>
+            </>
           ) : (
             <>
               <button
                 onClick={() =>
                   assist(
-                    `learn/${p.lessonId}${p.theorySectionId ? `/${p.theorySectionId}` : ""}`,
+                    theory,
                   )
                 }
               >
                 <BookOpen size={17} /> Открыть учебный раздел{" "}
                 <ArrowRight size={16} />
               </button>
-              {p.formulaIds.map((f) => (
+              {formulaIds.map((f) => (
                 <button key={f} onClick={() => assist(`formulas/${f}`)}>
                   <Calculator size={17} />
                   {formulas.find((x) => x.id === f)?.title ?? f}

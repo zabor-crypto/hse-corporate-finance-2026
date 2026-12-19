@@ -1,3 +1,4 @@
+import { ExamContents, ExamFormulaIndex, ExamHome, ExamTopic } from "../views/ExamStudy";
 import { isSupportContext, isSupportTransition } from "../pedagogy/return-context";
 import { StorageStatus } from "../components/StorageStatus";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -33,6 +34,9 @@ import {
   publishedLessonContent,
   publishedProblemContent,
 } from "../components/Common";
+const StudySheets = lazy(() =>
+  import("../views/StudySheets").then(m => ({ default: m.StudySheets })),
+);
 const Home = lazy(() =>
   import("../views/Home").then((m) => ({ default: m.Home })),
 );
@@ -61,6 +65,7 @@ export default function App() {
   const {
     data,
     update,
+    updateAndSave,
     notice,
     importData,
     raw,
@@ -69,8 +74,10 @@ export default function App() {
     recovery,
     recoverPending,
   } = useProgress();
-  const [route, setRoute] = useState(location.hash.slice(2) || "home");
+  const [route, setRoute] = useState(location.hash.slice(2) || "home/FINAL");
   const routeRef = useRef(route);
+  const referenceHop = useRef<string | null>(null);
+  const practicePosition = useRef<{ route: string; y: number } | null>(null);
   const [mobile, setMobile] = useState(false);
   const active = useActivePack();
   const [loadError, setLoadError] = useState("");
@@ -104,8 +111,17 @@ export default function App() {
     const nav = () => {
       const previousFocus = document.activeElement;
       flushPendingDrafts("navigation");
-      const nextRoute = location.hash.slice(2) || "home";
-      if (getCurrent().returnContext && !isSupportTransition(getCurrent().returnContext, routeRef.current, nextRoute))
+      const nextRoute = location.hash.slice(2) || "home/FINAL";
+      const context = getCurrent().returnContext;
+      practicePosition.current = context?.route === nextRoute && context.scrollY !== undefined &&
+        isSupportContext(context, routeRef.current) && nextRoute.startsWith("practice/")
+        ? { route: nextRoute, y: context.scrollY }
+        : null;
+      const continuingReference = referenceHop.current === nextRoute && isSupportContext(context, routeRef.current);
+      referenceHop.current = null;
+      if (context && continuingReference)
+        update(p => p.returnContext ? {...p, returnContext: {...p.returnContext, targetRoute: nextRoute}} : p);
+      else if (context && !isSupportTransition(context, routeRef.current, nextRoute))
         update(p => p.returnContext ? {...p, returnContext: null} : p);
       routeRef.current = nextRoute;
       setRoute(nextRoute);
@@ -113,7 +129,7 @@ export default function App() {
       window.scrollTo(0, 0);
       requestAnimationFrame(() => {
         // A student may already have focused the new question before this frame.
-        if ((location.hash.slice(2) || "home") === nextRoute &&
+        if ((location.hash.slice(2) || "home/FINAL") === nextRoute &&
           (document.activeElement === document.body || document.activeElement === previousFocus))
           document.getElementById("main")?.focus({ preventScroll: true });
       });
@@ -163,14 +179,14 @@ export default function App() {
     visibleLessons.find((l) => l.id === config.primaryLessonId) ??
     visibleLessons[0];
   const nav = [
-    { to: "home", label: "Обзор", icon: LayoutDashboard },
+    { to: "home/FINAL", label: "Обзор", icon: LayoutDashboard },
     {
-      to: firstLesson ? `learn/${firstLesson.id}` : "curriculum",
+      to: `review/${active.id}`,
       label: "Учебник",
       icon: BookOpen,
     },
     { to: `practice/${active.id}`, label: "Практикум", icon: NotebookPen },
-    { to: `exam/${active.id}`, label: "Мини-контрольная", icon: Clock3 },
+    { to: `exam/${active.id}`, label: active.id === "FINAL" ? "Пробный экзамен" : "Мини-контрольная", icon: Clock3 },
     { to: "ratios", label: "Связи коэффициентов", icon: Route },
     {
       to: `formulas/${active.id}`,
@@ -179,12 +195,12 @@ export default function App() {
     },
     { to: "progress", label: "Мой прогресс", icon: ChartNoAxesCombined },
   ];
-  const support = (target: string) => {
+  const support = (target: string, mode?: "practice" | "study" | "exam") => {
     flushPendingDrafts("navigation");
     update((p) => ({
       ...p,
       returnContext: route.startsWith("practice/") && publishedProblemContent().some(p => p.id === route.split("/")[1])
-        ? {route, problemId: route.split("/")[1], targetRoute: target} : null,
+        ? {route: `practice/${routeId}${mode === "study" ? "/study" : ""}`, problemId: routeId, targetRoute: target, scrollY: window.scrollY} : null,
     }));
     location.hash = href(target);
   };
@@ -219,7 +235,7 @@ export default function App() {
         onClickCapture={event => { if (event.target instanceof Element && event.target.closest("a")) clearReturnContext(); }}
         className={`sidebar ${mobile ? "is-open" : ""}`}
       >
-        <Link to="home" className="brand" onClick={clearReturnContext}>
+        <Link to="home/FINAL" className="brand" onClick={clearReturnContext}>
           <span className="brand-mark">
             cf<span>↗</span>
           </span>
@@ -295,7 +311,13 @@ export default function App() {
             <span /> Учебная версия · {buildInfo.version}
           </span>
         </header>
-        <main id="main" tabIndex={-1}>
+        <main id="main" tabIndex={-1} onClickCapture={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const link = event.target instanceof Element ? event.target.closest("a[data-continues-reference]") : null;
+          const target = link?.getAttribute("href")?.slice(2);
+          if (target && /^(review|learn|formulas)\//.test(target) && target !== route
+            && isSupportContext(getCurrent().returnContext, route)) referenceHop.current = target;
+        }}>
           <StorageStatus notice={notice} />
           {recovery && (
             <button
@@ -312,7 +334,6 @@ export default function App() {
               className="return-link"
               onClick={() => {
                 location.hash = href(returnTo);
-                update((p) => ({ ...p, returnContext: null }));
               }}
             >
               <ArrowLeft size={16} />{" "}
@@ -325,8 +346,9 @@ export default function App() {
           )}
           <Suspense fallback={<p role="status">Загрузка страницы…</p>}>
             {section === "home" && (
-              <Home data={data} doneLessons={doneLessons} />
+              active.id === "FINAL" ? <ExamHome data={data} anchor={anchor} /> : <Home data={data} doneLessons={doneLessons} />
             )}
+            {section === "review" && (id === "FINAL" ? <ExamContents /> : <ExamTopic id={id} anchor={anchor} />)}
             {section === "learn" && (
               <LessonView
                 key={id}
@@ -338,28 +360,37 @@ export default function App() {
             )}
             {(section === "practice" || section === "catalog") && (
               <Practice
-                key={id ?? "catalogue"}
+                key={(id ?? "catalogue") + (anchor === "study" ? "/study" : "")}
+                initialMode={anchor === "study" ? "study" : "practice"}
                 id={id}
                 data={data}
                 update={update}
                 support={support}
+                saveUpdate={updateAndSave}
+                returnScroll={practicePosition.current?.route === route ? practicePosition.current.y : undefined}
                 {...{ catalog: section === "catalog", getCurrent }}
               />
             )}
             {section === "exam" && (
               <Exam
-                key={active.id}
+                key={active.id + (anchor === "diagnostic" ? "/diagnostic" : "")}
+                diagnostic={anchor === "diagnostic"}
+                preferredVariant={anchor === "variant-a" ? "a" : anchor === "variant-b" ? "b" : undefined}
                 data={data}
                 update={update}
                 {...{ getCurrent }}
+                saveUpdate={updateAndSave}
               />
             )}
             {section === "formulas" && (
-              <Formulas
+              !active.content.formulas.length && (!id || id === active.id)
+                ? <ExamFormulaIndex id={active.id} />
+                : <Formulas
                 id={id === active.id ? undefined : id}
                 support={support}
               />
             )}
+            {section === "sheets" && <StudySheets anchor={anchor}/> }
             {section === "curriculum" && <Curriculum />}
             {section === "ratios" && <RatioLab />}
             {section === "progress" && (
@@ -374,11 +405,13 @@ export default function App() {
             {![
               "home",
               "learn",
+              "review",
               "practice",
               "catalog",
               "exam",
               "formulas",
               "curriculum",
+              "sheets",
               "ratios",
               "progress",
             ].includes(section) && (

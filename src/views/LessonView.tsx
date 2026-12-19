@@ -1,3 +1,8 @@
+import { chapterQuestion } from "../exam/theory-links";
+import { readyT123Sections } from "../exam/ready-t123-theory";
+import { readyT456Sections } from "../exam/ready-t456-theory";
+import { investmentSupplements } from "../content/textbook/investment-supplements";
+import { MathFormula } from "../components/Math";
 import { getProblemLabel } from "../pedagogy/problem-labels";
 import {TeachingLesson} from "../components/TeachingLesson";
 import {LessonSections} from "../components/LessonSections";
@@ -26,7 +31,8 @@ export function LessonView({
   const l = publishedLessonContent().find((l) => l.id === id);
   const availableProblems = publishedProblemContent();
   useEffect(() => {
-    if (anchor)
+    // TeachingLesson places the ratio map after its lazy diagram is mounted.
+    if (anchor && (id !== "T3-01" || anchor !== "ratios-map"))
       document.getElementById(anchor)?.scrollIntoView({ behavior: "instant" });
   }, [id, anchor]);
   if (!l)
@@ -40,6 +46,28 @@ export function LessonView({
       </>
     );
   const teaching=pack.config.teachingPaths?.[id];
+  const supplements = investmentSupplements[l.id] ?? [];
+  const extraSections = readyT123Sections[l.id] ?? readyT456Sections[l.id] ?? [];
+  const isProjectModel = l.id === "T4-05";
+  const primarySections = isProjectModel ? l.sections.filter(section => section.id === "project-bridge") : l.sections;
+  const extraModelSections = isProjectModel ? l.sections.filter(section => section.id !== "project-bridge") : [];
+  const detailedModel = isProjectModel && !!anchor && (
+    anchor === `reference-${l.id}` ||
+    extraModelSections.some(section => section.id === anchor || section.formulaIds?.includes(anchor)) ||
+    extraSections.some(section => section.id === anchor || section.formulaIds?.includes(anchor)) ||
+    supplements.some(section => section.id === anchor && section.id !== "exam-scenario-risk")
+  );
+  const renderSupplement = (supplement: (typeof supplements)[number]) => (
+    <section className="lesson-section textbook-supplement" id={supplement.id} key={supplement.id}>
+            <h2>{supplement.title}</h2>
+            {supplement.theory.map(text => <p key={text}>{text}</p>)}
+            <MathFormula latex={supplement.latex}/>
+            <p>{supplement.units}</p>
+            <WorkedExample example={supplement.example} showFirstStep />
+            {supplement.id === "exam-calendar-start" && <Link to="practice/T4-READY-START">Сравнить другую пару контрактов</Link>}
+            {supplement.id === "exam-scenario-risk" && <Link to="practice/T4-READY-RISK">Проверить решение при лимите на риск</Link>}
+          </section>
+  );
   if(teaching)return <TeachingLesson key={l.id} lesson={l} path={teaching} anchor={anchor} data={data} update={update}/>;
   return (
     <>
@@ -48,39 +76,61 @@ export function LessonView({
         <div>
           <h1>{l.title}</h1>
           <p>{l.summary}</p>
+          {(l.id === "T6-02" || l.id === "T6-03") &&
+            <p className="source-level">Авторское углубление. Глубина темы в материалах курса требует подтверждения.</p>}
+          {pack.id !== "FINAL" && <Link to={`review/${pack.id}`}>К оглавлению темы</Link>}
         </div>
       </div>
       <details className="mobile-toc">
-        <summary>Содержание раздела · {l.sections.length} частей</summary>
+        <summary>Содержание раздела · {l.sections.length + supplements.length + extraSections.length}</summary>
         {l.sections.map((s, i) => (
           <a key={s.id} href={`#/learn/${l.id}/${s.id}`}>
-            {i + 1}. {s.title.replace(/^\d+[.)]?\s*/, "")}
+            {i + 1}. {chapterQuestion[`${l.id}/${s.id}`] ?? s.title.replace(/^\d+[.)]?\s*/, "")}
           </a>
         ))}
+        {extraSections.map(s => <Link key={s.id} to={`learn/${l.id}/${s.id}`}>{s.title}</Link>)}
+        {supplements.map(s => <Link key={s.id} to={`learn/${l.id}/${s.id}`}>{s.title}</Link>)}
       </details>
       <div className="reading-layout">
         <article className="lesson-body">
-          {l.sections[0]?.businessScenario && (
+          {!isProjectModel && l.sections[0]?.businessScenario && (
             <div className="business-scenario">
               <b>Начнём с решения в бизнесе.</b>{" "}
               {l.sections[0].businessScenario}
             </div>
           )}
-          <div className="mental-model">
+          {l.mentalModel !== l.summary && <div className="mental-model">
             <span className="eyebrow">ГЛАВНАЯ ИДЕЯ</span>
             <p>{l.mentalModel}</p>
-          </div>
-          <section>
+          </div>}
+          {!l.outcomes.every(outcome => outcome === l.summary || outcome === l.mentalModel) && <section>
             <h2>После этого раздела вы сможете</h2>
             <ul>
               {l.outcomes.map((o) => (
                 <li key={o}>{o}</li>
               ))}
             </ul>
-          </section>
+          </section>}
           {enhancements?.beforeSections}
-          <LessonSections sections={l.sections}/>
+          <LessonSections sections={primarySections} lessonId={l.id} textbook={l.sections.some(section => section.formulaIds?.length)}/>
           {enhancements?.afterSections}
+          {supplements.filter(s => !isProjectModel || s.id === "exam-scenario-risk").map(renderSupplement)}
+          {isProjectModel ? <details id={`reference-${l.id}`} open={detailedModel} className="lesson-reference">
+            <summary>Дополнительные разборы · цены, ставка, пороги и опционы</summary>
+            <LessonSections sections={extraModelSections} lessonId={l.id} textbook/>
+            {supplements.filter(s => s.id !== "exam-scenario-risk").map(renderSupplement)}
+            <LessonSections lessonId={l.id} sections={extraSections} textbook/>
+          </details> : <LessonSections lessonId={l.id} sections={extraSections} textbook/>}
+          {l.id === "T2-01" && <div className="row textbook-entry">
+            <Link to="practice/T2-Q-READY-CREDIT">Сравнить YTM и ожидаемую доходность</Link>
+            <Link to="practice/T2-READY-RESALE">Оценить продажу облигации после купона</Link>
+          </div>}
+          {l.id === "T2-03" && <p><Link to="practice/T2-READY-SCENARIO-BETA">Подобрать долю фонда по сценарной бете</Link></p>}
+          {l.id === "T4-05" && <p><Link to="practice/T4-READY-CHOICE">Объяснить право отказа своими словами</Link>
+            {" · "}<Link continuesReference to="learn/T6-03/s2">Сопоставить с моделью опциона</Link></p>}
+          {l.id === "T6-03" && <p><Link continuesReference to="learn/T4-05/decision-after-information">Вернуться к инвестиционному решению · семинар 5.6</Link></p>}
+          {l.id === "T5-03" && <p><Link to="practice/T5-READY-APV">Рассчитать проект с конечным графиком долга</Link></p>}
+          {l.id === "T6-01" && <p><Link to="practice/T6-READY-DCF">Оценить компанию с паузой в потоках</Link></p>}
           <Sources refs={l.sourceRefs} />
           {Object.keys(data.lessons).some(
             (k) => k.startsWith(`${l.id}@`) && k !== `${l.id}@${l.version}`,
@@ -154,9 +204,11 @@ export function LessonView({
               }}
             >
               <span>{i + 1}</span>
-              {s.title.replace(/^\d+[.)]?\s*/, "")}
+              {chapterQuestion[`${l.id}/${s.id}`] ?? s.title.replace(/^\d+[.)]?\s*/, "")}
             </a>
           ))}
+          {extraSections.map(s => <Link key={s.id} to={`learn/${l.id}/${s.id}`}>{s.title}</Link>)}
+        {supplements.map(s => <Link key={s.id} to={`learn/${l.id}/${s.id}`}>{s.title}</Link>)}
           <small>
             <Clock3 size={14} /> {l.minutes} минут · версия {l.version}
           </small>

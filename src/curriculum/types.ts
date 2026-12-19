@@ -71,6 +71,7 @@ export interface CurriculumProblem {
   lessonId: string;
   difficulty: Problem["difficulty"];
   kind: Problem["type"];
+  answerFormat?: Problem["answerFormat"];
   formulaIds: string[];
   sectionId?: string;
   stageIds: string[];

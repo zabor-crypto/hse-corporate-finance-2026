@@ -41,16 +41,19 @@ export function Link({
   children,
   className = "",
   onClick,
+  continuesReference = false,
 }: {
   to: string;
   children: ReactNode;
   className?: string;
   onClick?: () => void;
+  continuesReference?: boolean;
 }) {
   return (
     <a
       className={className}
       href={href(to)}
+      data-continues-reference={continuesReference || undefined}
       onClick={() => {
         flushPendingDrafts("navigation");
         onClick?.();
@@ -186,14 +189,18 @@ export function FormulaCard({
   id,
   full = false,
   anchor = true,
+  inLesson = false,
 }: {
   id: string;
   full?: boolean;
   anchor?: boolean;
+  inLesson?: boolean;
 }) {
   const [copyStatus, setCopyStatus] = useState("");
   const f = publishedFormulaContent().find((x) => x.id === id);
   if (!f) return null;
+  const section = !inLesson && full ? getActivePack().registry.sections.find(section => section.formulaIds.includes(f.id)) : undefined;
+  const lessonRoute = section ? `learn/${section.lessonId}/${f.id}` : `learn/${f.lessonId}`;
   return (
     <article className="formula-card" id={anchor ? f.id : undefined}>
       <div className="eyebrow">{f.title}</div>
@@ -219,7 +226,7 @@ export function FormulaCard({
       </button>
       <span role="status">{copyStatus}</span>
       {!full && (
-        <Link className="text-link" to={`formulas/${f.id}`}>
+        <Link continuesReference className="text-link" to={`formulas/${f.id}`}>
           Переменные, единицы и ограничения →
         </Link>
       )}
@@ -262,9 +269,9 @@ export function FormulaCard({
             ))}
           </details>
           <Sources refs={f.sourceRefs} />
-          <Link to={`learn/${f.lessonId}`}>
+          {!inLesson && <Link continuesReference to={lessonRoute}>
             Разобрать в учебнике <ArrowRight size={14} />
-          </Link>
+          </Link>}
         </>
       )}
     </article>

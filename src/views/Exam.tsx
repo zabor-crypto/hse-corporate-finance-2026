@@ -1,7 +1,10 @@
-import { isFreeTextProblem, isFreeTextRecord, readyAnswerComplete, gradeReadyAnswer, readyObjectiveSummary } from '../exam/ready-answer';
+import { afterStudyStep, courseCheckCount, courseCheckExposures, courseCheckQuestions } from "../exam/course-path";
+import { courseCheckSummary, examSessionRecords, firstExamMistake, hasReadyResponse, isFreeTextProblem, isFreeTextRecord, readyAnswerComplete, gradeReadyAnswer, readyObjectiveSummary } from '../exam/ready-answer';
 import { FreeTextEditor, FreeTextFeedback } from './exam/ReadyAnswer';
 import { remedyRouteFor } from "../curriculum/errors";
-import { coverageFor } from "../exam/coverage";
+import { coverageFor, examSkills } from "../exam/coverage";
+import { nextPractice, practiceIndex } from "../exam/next-practice";
+import { c3ChoiceOrder, orderForDisplay } from "../exam/theory-choice-order";
 import { attemptContext } from "../engine/grading/attempt";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
@@ -9,11 +12,49 @@ import type { Problem } from "../content/types";
 import { assemblePaper } from "../curriculum/assembly";
 import type { ExamBlueprint, PaperSnapshot } from "../curriculum/types";
 import { unseenHistory } from "../curriculum/errors";
-import type { Progress, Draft } from "../storage/progress";
+import { blankProgress, validProgress, type Progress, type Draft, type ExamSession } from "../storage/progress";
 import { Link, emptyDraft, pct, publishedProblemContent } from "../components/Common";
 import { QuestionFields, ProblemContext, Feedback, Workpad } from "../components/Problem";
 import { getActivePack, moduleIdFromRoute } from "../runtime";
 import { useEditableDraft, flushPendingDrafts } from "../storage/useEditableDraft";
+import { journalExamPosition, journalReturnContext } from "../storage/draftJournal";
+
+const diagnosticId = "FINAL-DIAGNOSTIC";
+const integratedId = "FINAL-FINALS-REHEARSAL";
+const variantIds = { a: "FINAL-READY-A-V2", b: "FINAL-READY-B" } as const;
+const practiceByAStage: Record<string, Record<string, readonly string[]>> = {
+  "FINAL-READY-A1": { balance0: ["T1-CP-02"], payment: ["T1-CP-02", "T1-ED-O1"], balance1: ["T1-ED-O1"] },
+  "FINAL-READY-A2-V2": { "max-default": ["T2-Q-READY-CREDIT"], ytm: ["T2-CP-01", "T2-Q-READY-CREDIT"] },
+  "FINAL-READY-A3": { growth: ["T2-EXT-07"], dividend: ["T2-Q-GORDON", "T2-ED-O2"], tsr: ["T2-ED-N3"] },
+  "FINAL-READY-A4": { ebit: ["T3-Q08"], nopat: ["T3-Q08", "C3-RF01"], "delta-nwc": ["T3-Q06", "C3-RF03"], fcff: ["T3-Q07", "C3-Q04", "T3-Q10"] },
+  "FINAL-READY-A6": { npv: ["T4-L2-02", "T4-CFX-N1"] },
+  "FINAL-READY-A7": { beta: ["T5-ED-N2", "T5-Q-BETA"], wacc: ["T5-CP-01", "T5-CFX-N3"] },
+  "FINAL-READY-A8": { tv: ["T6-READY-DCF", "T6-Q-TV"], ev: ["T6-READY-DCF", "T6-ED-N2"], price: ["T6-CFX-N1", "T6-Q-BRIDGE"] },
+};
+
+function examRoute(session: ExamSession) {
+  const module = moduleIdFromRoute("practice", session.problemIds[0]);
+  if (session.courseCheck) return `exam/${module}/course-check`;
+  const paperId = session.paper?.blueprint.id;
+  if (paperId === diagnosticId) return "exam/FINAL/diagnostic";
+  if (paperId === integratedId) return "exam/FINAL/comprehensive";
+  if (paperId === variantIds.a) return "exam/FINAL/variant-a";
+  if (paperId === variantIds.b) return "exam/FINAL/variant-b";
+  return `exam/${module}`;
+}
+
+function archivedExam(archives: readonly unknown[], route: string) {
+  for (let index = archives.length - 1; index >= 0; index--) {
+    const archive = archives[index];
+    if (!archive || typeof archive !== "object" || !("kind" in archive) ||
+      archive.kind !== "exam-session" || !("session" in archive)) continue;
+    const candidate = { ...blankProgress(), exam: archive.session };
+    if (validProgress(candidate) && candidate.exam && examRoute(candidate.exam) === route) {
+      return { index, session: candidate.exam };
+    }
+  }
+  return null;
+}
 /** A seed identifies reproducible selection; it never generates new conditions. */
 export function parseExamSeed(raw: string): number {
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) > 0xffffffff)
@@ -33,9 +74,13 @@ export function Exam({
   saveUpdate,
   preferredVariant,
   diagnostic = false,
+  courseCheck = false,
+  comprehensive = false,
 }: {
   data: Progress;
   diagnostic?: boolean;
+  courseCheck?: boolean;
+  comprehensive?: boolean;
   preferredVariant?: "a" | "b";
   saveUpdate?: (fn: (p: Progress) => Progress) => Promise<void>;
   getCurrent?:()=>Progress;
@@ -48,7 +93,16 @@ export function Exam({
   const pendingDrafts=useRef<Record<string,Draft>>({});
   const snapshot=()=>{flushPendingDrafts("grade");const current=getCurrent?.()??data;return {...current,drafts:{...current.drafts,...pendingDrafts.current}};};
   const session = data.exam;
-  const [index, setIndex] = useState(0);
+  const index = session?.questionIndex ?? 0;
+  const [confirmation, setConfirmation] = useState<{ filled: number; partial: number; skipped: number } | null>(null);
+  const move = (position: number) => {
+    flushPendingDrafts("question-change");
+    setConfirmation(null);
+    if (session) {
+      journalExamPosition(session.id, position);
+      update(state => state.exam?.id === session.id ? { ...state, exam: { ...state.exam, questionIndex: position } } : state);
+    }
+  };
   const [error, setError] = useState("");
   const [seed, setSeed] = useState("20261107");
   const [unseenOnly, setUnseenOnly] = useState(pack.id === "FINAL");
@@ -57,8 +111,13 @@ export function Exam({
   const [timer, setTimer] = useState<{ sessionId: string; startedAt: number } | null>(null);
   const [fallbackBlueprintId, setFallbackBlueprintId] = useState<string | null>(null);
   const isFinal = pack.id === "FINAL";
-  const diagnosticId = "FINAL-DIAGNOSTIC";
-  const returnRoute = isFinal && diagnostic ? "exam/FINAL/diagnostic" : `exam/${pack.id}`;
+  const isCourseCheck = session?.courseCheck === true;
+  const courseNext = afterStudyStep(`exam/${pack.id}/course-check`);
+  const requestedPaper = isFinal ? diagnostic ? diagnosticId : comprehensive ? integratedId :
+    preferredVariant ? variantIds[preferredVariant] : undefined : undefined;
+  const requestedRoute = courseCheck ? `exam/${pack.id}/course-check` :
+    requestedPaper ? `exam/FINAL/${diagnostic ? "diagnostic" : comprehensive ? "comprehensive" : `variant-${preferredVariant}`}` : undefined;
+  const returnRoute = requestedRoute ?? `exam/${pack.id}`;
   const publishedBlueprints = curriculumRegistry.blueprints.filter(b => b.reviewStatus === "PUBLISHED"
     && pack.config.blueprintIds.includes(b.id) && (!isFinal || (b.id === diagnosticId) === diagnostic));
   const variantLabels: Record<string, "A" | "B"> = { "FINAL-READY-A-V2": "A", "FINAL-READY-B": "B" };
@@ -68,11 +127,7 @@ export function Exam({
   const secondaryBlueprints = isReadyExam ? publishedBlueprints.filter(b=>!readyIds.has(b.id)) : [];
   const SeedContainer = isReadyExam ? "details" : "div";
   const fallbackBlueprint = publishedBlueprints.find(b => b.id === fallbackBlueprintId);
-  useEffect(() => {
-    if (session || !preferredVariant) return;
-    document.getElementById(`variant-${preferredVariant}`)?.scrollIntoView({ block: "start" });
-  }, [session, preferredVariant]);
-  useEffect(() => { setError(""); setFallbackBlueprintId(null); }, [pack.id, diagnostic]);
+  useEffect(() => { setError(""); setFallbackBlueprintId(null); setConfirmation(null); }, [pack.id, requestedRoute, session?.id]);
   useEffect(() => {
     if (!session || session.finishedAt || timer?.sessionId !== session.id) return;
     setClock(Date.now());
@@ -92,16 +147,21 @@ export function Exam({
     (bank.length !== session.problemIds.length ||
       bank.length === 0 ||
       bank.some((p) => session.versions[p.id] !== p.version));
+  const matchesRoute = session && (requestedRoute ? examRoute(session) === requestedRoute :
+    moduleIdFromRoute("practice", session.problemIds[0]) === pack.id &&
+    (!isFinal || session.paper?.blueprint.id !== diagnosticId));
+  const savedRoute = session ? examRoute(session) : null;
   const freshPolicy=pack.config.freshPaper;
   const freshVariants=(freshPolicy?.familyIds??[]).map(f=>problems.find(p=>p.transfer?.familyId===f&&p.transfer?.seed!==undefined&&!data.exposures?.[`${p.id}@${p.version}`]&&!data.answers.some(a=>a.problemId===p.id)));
   const start = (
     problemIds: string[] = session?.problemIds ?? sampleExamIds,
     paper?: PaperSnapshot,
+    topicCheck = false,
   ) => {
     if (
       !problemIds.length ||
       new Set(problemIds).size !== problemIds.length ||
-      problemIds.some((id) => !problems.some((p) => p.id === id))
+      problemIds.some((id) => (topicCheck && id.startsWith("FINAL-")) || !problems.some((p) => p.id === id))
     ) {
       setError(
         "Сохранённый состав недоступен. Выберите проверенный вариант; исходная сессия сохранена.",
@@ -121,9 +181,14 @@ export function Exam({
       );
       return;
     }
+    flushPendingDrafts("navigation");
     const sessionId = crypto.randomUUID();
-    setIndex(0);
+    const delivered = problemIds.map(id => problems.find(p => p.id === id)!);
+    const choiceOrder = paper?.blueprint.id === "C3-THEORY-40"
+      ? c3ChoiceOrder(problemIds.map(id => problems.find(problem => problem.id === id)!), sessionId)
+      : undefined;
     setError("");
+    setConfirmation(null);
     setFallbackBlueprintId(null);
     setTimer(paper && useAuthorTimer ? { sessionId, startedAt: Date.now() } : null);
     update((x) => ({
@@ -137,14 +202,16 @@ export function Exam({
       exam: {
         id: sessionId,
         problemIds: [...problemIds],
-        versions: Object.fromEntries(
-          problems
-            .filter((p) => problemIds.includes(p.id))
-            .map((p) => [p.id, p.version]),
-        ),
-        seenProblemIds: unseenHistory(x, curriculumRegistry).seenKeys,
+        versions: Object.fromEntries(delivered.map(p => [p.id, p.version])),
+        seenProblemIds: [...new Set([
+          ...unseenHistory(x, curriculumRegistry).seenKeys,
+          ...(topicCheck ? courseCheckExposures(delivered, x) : []),
+        ])],
         startedAt: new Date().toISOString(),
         ...(paper ? { paper: structuredClone(paper) } : {}),
+        ...(topicCheck ? { courseCheck: true as const, writtenProblemIds: delivered.filter(isFreeTextProblem).map(p => p.id) } : {}),
+        questionIndex: 0,
+        ...(choiceOrder ? { choiceOrder } : {}),
       },
     }));
   };
@@ -171,7 +238,7 @@ export function Exam({
   };
   const current = bank[Math.min(index, bank.length - 1)];
   useEffect(() => {
-    if (!session || session.finishedAt || !current || !bank.length || moduleIdFromRoute("practice", session.problemIds[0]) !== pack.id) return;
+    if (!session || session.finishedAt || !current || incompatible || !matchesRoute) return;
     const k = `${current.id}@${current.version}`;
     update((x) => {
       const old = x.exposures?.[k];
@@ -188,7 +255,56 @@ export function Exam({
         },
       };
     });
-  }, [current?.id, session?.id, session?.finishedAt, update]);
+  }, [current?.id, session?.id, session?.finishedAt, matchesRoute, incompatible, update]);
+  const startCourseCheck = () => {
+    const ids = courseCheckQuestions(pack.id, problems);
+    if (ids.length !== courseCheckCount(pack.id) || ids.length === 0) {
+      setError("Для проверки недоступны задания одного из форматов.");
+    } else start(ids, undefined, true);
+  };
+  if (requestedRoute && (!matchesRoute || (incompatible && !session?.finishedAt))) {
+    const blueprint = publishedBlueprints.find(b => b.id === requestedPaper);
+    const count = courseCheck ? courseCheckCount(pack.id) : blueprint?.slots.length;
+    const label = courseCheck ? "Начать проверку по теме" : comprehensive ? "Начать комплексную проверку" :
+      diagnostic ? "Собрать FINAL-DIAGNOSTIC" : `Начать вариант ${preferredVariant?.toUpperCase()}`;
+    const previous = archivedExam(data.archives, requestedRoute);
+    const conflicts = session && !session.finishedAt;
+    const resume = () => {
+      if (!previous) return;
+      flushPendingDrafts("navigation");
+      update(state => {
+        const archived = state.archives[previous.index];
+        if (archived !== data.archives[previous.index]) return state;
+        return {
+          ...state,
+          exam: previous.session,
+          archives: [
+            ...state.archives.filter((_, index) => index !== previous.index),
+            ...(state.exam ? [{ kind: "exam-session", session: structuredClone(state.exam) }] : []),
+          ],
+        };
+      });
+    };
+    const known = new Set(unseenHistory(data, curriculumRegistry).seenKeys);
+    const repeated = !!blueprint && blueprint.slots.some(slot => slot.problemIds?.some(id =>
+      problems.some(p => p.id === id && known.has(`${id}@${p.version}`))));
+    return <section className="panel">
+      <h1>{courseCheck ? "Проверка по теме" : comprehensive ? "Комплексная проверка" : blueprint?.title ?? "Работа недоступна"}</h1>
+      {count !== undefined && <p>Заданий: {count}. Разбор откроется после отправки.</p>}
+      {conflicts && <p>Есть незавершённая работа. При переходе её состав и черновики сохранятся в архиве.</p>}
+      {repeated && <p>Некоторые условия этого набора уже встречались.</p>}
+      {previous && <button className="button" onClick={resume}>
+        {conflicts ? "Сохранить текущую и открыть" : "Открыть"} {previous.session.finishedAt ? "сохранённый результат" : "сохранённую работу"}
+      </button>}
+      {(courseCheck || blueprint) && <button className={previous ? "button outline" : "button"} onClick={() => {
+        if (courseCheck) startCourseCheck();
+        else if (blueprint) startBlueprint(blueprint, true);
+      }}>{conflicts ? `Сохранить текущую и ${diagnostic ? "начать диагностику" : label[0].toLowerCase() + label.slice(1)}` : label}</button>}
+      <p>{conflicts && savedRoute && savedRoute !== requestedRoute &&
+        <Link to={savedRoute}>Вернуться к незавершённой работе</Link>}</p>
+      {error && <p role="alert">{error}</p>}
+    </section>;
+  }
   if (!session) return <>
     <div className="eyebrow">САМОСТОЯТЕЛЬНАЯ ПРОВЕРКА · {pack.id}</div><h1>{isFinal ? diagnostic ? "Короткая диагностика" : "Выберите пробный экзамен" : "Соберите всё вместе."}</h1>
     <section className="exam-intro"><h2>{pack.config.nearestAssessment.title}</h2>
@@ -207,7 +323,7 @@ export function Exam({
         <p className="exam-settings-note">По умолчанию ограничения времени нет. Таймер — авторский ориентир, официальный темп неизвестен. Он не закрывает ввод и после перезагрузки выключается.</p>
       </div>
       {primaryBlueprints.map(b => <div className="panel exam-variant" key={b.id} id={variantLabels[b.id] && `variant-${variantLabels[b.id].toLowerCase()}`}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>{variantLabels[b.id] ? `Начать вариант ${variantLabels[b.id]}` : `Собрать ${b.id}`}</button></div>)}
-      {secondaryBlueprints.length>0 && <details><summary>Прежние варианты и дополнительные тренировки</summary>      {secondaryBlueprints.map(b => <div className="panel" key={b.id}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>Собрать {b.id}</button></div>)}</details>}
+      {secondaryBlueprints.length>0 && <details><summary>Прежние варианты и дополнительные тренировки</summary>{isFinal && <p>Прежний A пересекается с актуальным A по восьми заданиям. Для свежей репетиции начните с актуальных A и B.</p>}      {secondaryBlueprints.map(b => <div className="panel" key={b.id}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>Собрать {b.id}</button></div>)}</details>}
       {error && <p role="alert">{error}</p>}
       {fallbackBlueprint && <button className="button outline" onClick={() => startBlueprint(fallbackBlueprint, true)}>Разрешить знакомые и собрать {fallbackBlueprint.id}</button>}
     </section>
@@ -215,7 +331,7 @@ export function Exam({
     {(pack.config.examPresets??[]).map(p=><section className="exam-intro" key={p.id}><h2>{p.title}</h2><p>{p.description}</p><button className="button" onClick={()=>start(p.problemIds)}>{p.buttonLabel??`Начать ${p.title.toLowerCase()}`}</button></section>)}
   </>;
   const sessionModule=moduleIdFromRoute("practice",session.problemIds[0]);
-  if(sessionModule!==pack.id)return <section className="panel"><h1>Сохранена контрольная другой темы</h1><p>Состав, версии, ответы и черновики сохранены. Продолжите её в исходной теме либо перенесите в архив перед выбором нового варианта.</p><Link className="button" to={`exam/${sessionModule}`}>Открыть сохранённую контрольную</Link><button className="button outline" onClick={()=>update(x=>({...x,exam:null,archives:[...x.archives,{kind:"exam-session",session:x.exam}]}))}>Сохранить в архив и выбрать новый вариант</button></section>;
+  if(sessionModule!==pack.id)return <section className="panel"><h1>Сохранена контрольная другой темы</h1><p>Состав, версии, ответы и черновики сохранены. Продолжите её в исходной теме либо перенесите в архив перед выбором нового варианта.</p><Link className="button" to={examRoute(session)}>Открыть сохранённую контрольную</Link><button className="button outline" onClick={()=>update(x=>({...x,exam:null,archives:[...x.archives,{kind:"exam-session",session:x.exam}]}))}>Сохранить в архив и выбрать новый вариант</button></section>;
   const savedDiagnostic = session.paper?.blueprint.id === diagnosticId;
   if (isFinal && savedDiagnostic !== diagnostic) {
     return <section className="panel"><h1>В истории есть другая сессия</h1>
@@ -228,38 +344,94 @@ export function Exam({
       </div>
     </section>;
   }
-  const records = data.answers.filter(
-    (a) => a.mode === "exam" && a.id.startsWith(`${session.id}:`),
-  );
-  if (session.finishedAt)
+  const records = examSessionRecords(session, data.answers);
+  const objective = readyObjectiveSummary(records);
+  if (session.finishedAt) {
+    const summary = isCourseCheck ? courseCheckSummary(session, bank, records) : null;
+    const mistake = firstExamMistake(records);
+    const isVariantA = session.paper?.blueprint.id === variantIds.a;
+    const incompleteA = isVariantA && (incompatible || bank.some(problem =>
+      !readyAnswerComplete(problem, records.find(record => record.problemId === problem.id)?.userResponse)));
+    let afterA: string | undefined;
+    let repeatAfterA = false;
+    if (isVariantA && mistake) {
+      const { record, stage } = mistake;
+      const practice = (practiceByAStage[record.problemId]?.[stage.id] ?? []).filter(id =>
+        !id.startsWith("FINAL-") && practiceIndex.some(entry => entry.id === id && !entry.courseCheck &&
+          entry.skills.some(skill => skill.role !== "reserve")));
+      const seen = new Set([
+        ...data.answers.map(answer => answer.problemId),
+        ...Object.keys(data.exposures ?? {}).map(key => key.split("@")[0]),
+      ]);
+      const fresh = practice.find(id => !seen.has(id));
+      const chosen = fresh ?? practice[0];
+      if (chosen && !(seen.has(chosen) && record.problemId === "FINAL-READY-A3" && stage.id === "growth")) {
+        afterA = `practice/${chosen}/after-a`;
+        repeatAfterA = !fresh;
+      } else {
+        afterA = remedyRouteFor(record.problemId, curriculumRegistry, record.problemSnapshot as Problem, stage.id) ??
+          undefined;
+      }
+    }
     return (
       <>
         <div className="eyebrow">МИНИ-КОНТРОЛЬНАЯ / РЕЗУЛЬТАТ</div>
-        <h1>
+        {summary ? <h1>{summary.skipped === summary.total && !records.length ? "Работа не выполнена" : "Итог проверки по теме"}</h1> : <h1>
           Числа и выбор вариантов:{" "}
-          {readyObjectiveSummary(records).freeCount > 0
-            ? readyObjectiveSummary(records).score === null ? "не выставляются за свободный текст" : pct(readyObjectiveSummary(records).score!)
+          {objective.freeCount > 0
+            ? objective.score === null ? "не выставляются за свободный текст" : pct(objective.score)
             : pct(records.reduce((s,r)=>s+r.score,0)/Math.max(1,ids.length))}
-        </h1>
-        <p>
+        </h1>}
+        {!summary && <p>
           Каждое объективно проверяемое задание весит 1 балл. В кейсе — частичные баллы за независимые шаги.
-          {readyObjectiveSummary(records).freeCount > 0 && ` Свободных ответов: ${readyObjectiveSummary(records).freeCount}; представлены ${readyObjectiveSummary(records).submittedFreeCount}. Они проверяются по рубрике отдельно и не входят в этот процент.`}
-        </p>
+          {objective.freeCount > 0 && ` Свободных ответов: ${objective.freeCount}; представлены ${objective.submittedFreeCount}. Они проверяются по рубрике отдельно и не входят в этот процент.`}
+        </p>}
+        {summary && <section className="panel" aria-label="Итог проверки по теме">
+          {summary.objectiveCount !== null && <p>Заполнено {summary.filled} из {summary.total} · Пропущено {summary.skipped}
+            {summary.partial > 0 && ` · Неполных ответов ${summary.partial}`}</p>}
+          {summary.objectiveCount === null ? <p>Точный состав старой работы недоступен. Сохранённые ответы показаны ниже.</p> :
+            summary.objectiveCount > 0 && (summary.submittedObjective ?
+              <p>За расчёты и выбор {new Intl.NumberFormat("ru", { maximumFractionDigits: 2 }).format(summary.objectiveEarned)} из {summary.objectiveCount} баллов · {pct(summary.score!)}</p> :
+              <p>Расчёты и выбор не выполнены.</p>)}
+          {summary.writtenCount !== null && summary.writtenCount > 0 &&
+            <p>Свободный ответ {summary.submittedWritten} из {summary.writtenCount}. Текст проверяется самостоятельно по рубрике.</p>}
+          <p>Верных первых самостоятельных ответов: {records.filter(record => !isFreeTextRecord(record) &&
+            (record.objectiveScore ?? record.score) === 1 && record.assessmentContext?.assistanceUsed === false &&
+            record.assessmentContext.seenBefore === false && record.assessmentContext.firstIndependentAttempt).length}.</p>
+          {mistake && <p>Разберите отмеченные ниже ошибки.</p>}
+          {courseNext && <Link className="button" to={courseNext.route} courseNext>{courseNext.label}</Link>}
+        </section>}
+        {comprehensive && <p><Link className="button" to="exam/FINAL/variant-a" courseNext>К пробнику A</Link></p>}
         {session.paper?.blueprint.id === diagnosticId && <section className="panel">
           <h2>Что потренировать</h2>
-          {records.every(record => record.score === 1) ? <p>Все ответы этой короткой проверки верны. Выберите один из сквозных вариантов.</p> : <ul>
-            {records.filter(record => record.score < 1).flatMap(record => coverageFor(record.problemId)).map(skill =>
-              <li key={skill.id}><Link to={skill.practice ? `practice/${skill.practice}` : `review/${skill.topicId}/${skill.id}`}>{skill.title}</Link></li>)}
-          </ul>}
+          {(() => {
+            const step = nextPractice(practiceIndex, data);
+            const skill = examSkills.find(item => item.id === step?.skill.id);
+            return step ? <p>
+              {records.every(record => record.score === 1) ? "Понятия распознаны. Проверьте применение на задаче. " : ""}
+              <Link to={`practice/${step.id}`}>{skill?.title ?? "Открыть задачу"}</Link>
+              {step.reason === "repeat" ? " · повтор" : ""}
+            </p> : null;
+          })()}
           <Link to="practice/FINAL">Перейти к смешанной тренировке</Link>{" · "}<Link to="exam/FINAL">Перейти к сквозным вариантам</Link>
         </section>}
-        {session.paper?.blueprint.id === "FINAL-READY-A-V2" && <p>
-          <Link to="progress">Открыть журнал ошибок</Link>
-          {" · "}<button className="button outline" onClick={() => {
-            const variantB = publishedBlueprints.find(blueprint => blueprint.id === "FINAL-READY-B");
-            if (variantB) startBlueprint(variantB);
-          }}>Перейти к варианту B</button>
-        </p>}
+        {isVariantA && <section aria-label="Дальше после варианта A">
+          {incompleteA && <p>В варианте A остались пропуски или незаполненные поля. Они учтены в результате.</p>}
+          {afterA && mistake && <p>
+            {(mistake.record.problemSnapshot as Problem).title}.
+            {" "}<Link className="button" to={afterA} onClick={afterA.startsWith("learn/") ? () => {
+              update(state => {
+                const returnContext = { route: returnRoute, problemId: mistake.record.problemId, targetRoute: afterA };
+                journalReturnContext(returnContext, state.returnContext ?? null);
+                return { ...state, returnContext };
+              });
+            } : undefined}>
+              {afterA.startsWith("practice/") ? "Практика после варианта A" : "Разобрать ошибку в учебнике"}
+            </Link>
+            {repeatAfterA && " · Повтор знакомого условия"}
+          </p>}
+          <p><Link className={afterA ? "button outline" : "button"} to="exam/FINAL/variant-b">Перейти к варианту B</Link></p>
+        </section>}
         {error && <p role="alert">{error}</p>}
         <div className="panel">
           {records.map((r) => {
@@ -270,10 +442,18 @@ export function Exam({
               {sheets.map(sheet => <p key={sheet}><Link to={`sheets/FINAL/sheet-${sheet}`}>
                 Лист A4 №{sheet} · {skills.filter(skill => skill.sheet === sheet).map(skill => skill.title).join(" · ")}
               </Link></p>)}
+              {r.problemId === "FINAL-READY-A9" && <p>При самопроверке сравнение двух NPV на общей дате с альтернативой отказа эквивалентно расчёту приростного NPV между теми же проектами.</p>}
+              {r.problemId === "FINAL-READY-B5" && <p>В FCFF учитывают требования всех поставщиков капитала: кредиторов и собственников, включая привилегированных акционеров при их наличии.</p>}
               {isFreeTextRecord(r) && (r.problemSnapshot as Problem).lessonId && <p><Link to={remedyRouteFor(r.problemId,curriculumRegistry,r.problemSnapshot as Problem,"reasoning") ?? `learn/${(r.problemSnapshot as Problem).lessonId}`}>Разобрать механизм в учебнике</Link></p>}
               {isFreeTextRecord(r) ? <FreeTextFeedback record={r} data={data} update={update} saveUpdate={saveUpdate}/> : <Feedback
                 returnRoute={returnRoute}
-                p={r.problemSnapshot as Problem}
+                showQuestionPoints={isCourseCheck}
+                p={session.choiceOrder?.[r.problemId] && r.problemId === "C3-T01"
+                  ? { ...(r.problemSnapshot as Problem), solution: [
+                    "Дебиторская задолженность измерена на дату, выручка за год является потоком.",
+                    "Выручка и CFO за год, как расходы и прибыль за год, являются парами потоков. В паре годового CFO и остатка денег первым стоит поток, вторым остаток.",
+                  ] }
+                  : r.problemSnapshot as Problem}
                 result={r}
                 data={data}
                 update={update}
@@ -282,7 +462,7 @@ export function Exam({
           })}
         </div>
         {!session.paper && (
-          <button className="button" onClick={() => start()}>
+          <button className={isCourseCheck ? "button outline" : "button"} onClick={() => isCourseCheck ? startCourseCheck() : start()}>
             Новая попытка
           </button>
         )}
@@ -307,6 +487,7 @@ export function Exam({
         <p>Предыдущий результат останется в истории.</p>
       </>
     );
+  }
   if (incompatible)
     return (
       <div className="panel">
@@ -326,6 +507,35 @@ export function Exam({
     const d = data.drafts[`exam:${session.id}:${q.id}@${q.version}`];
     return readyAnswerComplete(q,d,"exam");
   }).length;
+  const finish = (confirmed = false) => {
+    const latest = snapshot();
+    if (latest.exam?.id !== session.id || latest.exam.finishedAt) return;
+    const draftFor = (q: Problem) => latest.drafts[`exam:${session.id}:${q.id}@${q.version}`];
+    const filled = bank.filter(q => readyAnswerComplete(q, draftFor(q))).length;
+    if (!session.paper && !isCourseCheck && filled < bank.length) {
+      setError("Заполните все задания перед отправкой. Можно переключаться по номерам сверху.");
+      return;
+    }
+    const submitted = isCourseCheck ? bank.filter(q => hasReadyResponse(q, draftFor(q))) : bank;
+    if (isCourseCheck && filled < bank.length && !confirmed) {
+      setConfirmation({ filled, partial: submitted.length - filled, skipped: bank.length - submitted.length });
+      return;
+    }
+    const timestamp = new Date().toISOString();
+    const results = submitted.map(q => {
+      const draft = draftFor(q) ?? emptyDraft();
+      const context = attemptContext(q, draft, "exam", latest,
+        session.seenProblemIds === undefined || session.seenProblemIds.includes(`${q.id}@${q.version}`));
+      return { ...gradeReadyAnswer(q, draft, "exam", context), id: `${session.id}:${q.id}`, timestamp };
+    });
+    setConfirmation(null);
+    // A stale event or a second click cannot append another copy of this session.
+    update(state => state.exam?.id === session.id && !state.exam.finishedAt ? {
+      ...state,
+      answers: [...state.answers, ...results],
+      exam: { ...state.exam, finishedAt: timestamp },
+    } : state);
+  };
   return (
     <>
       <div className="eyebrow">
@@ -360,12 +570,13 @@ export function Exam({
           </p>
         </section>
       )}
+      {isCourseCheck && session.seenProblemIds?.includes(`${p.id}@${p.version}`) && <p>Это условие или близкий вариант уже встречались.</p>}
       <div className="exam-navigation">
         {bank.map((q, i) => (
           <button
             className={i === index ? "current" : ""}
             key={q.id}
-            onClick={() => {flushPendingDrafts("question-change");setIndex(i);}}
+            onClick={() => move(i)}
             aria-label={`Вопрос ${i + 1}`}
           >
             {i + 1}
@@ -378,19 +589,19 @@ export function Exam({
       <article className="panel">
         <h1 className="question-title">Задание {index + 1}</h1>
         <ProblemContext p={p} mode="exam" />
-        <ExamEditor key={key} draftKey={key} p={p} saved={data.drafts[key]} update={update} onDraft={d=>{pendingDrafts.current[key]=d;setError("");}}/>
+        <ExamEditor key={key} draftKey={key} p={orderForDisplay(p, session.choiceOrder?.[p.id])} saved={data.drafts[key]} update={update} onDraft={d=>{pendingDrafts.current[key]=d;setError("");setConfirmation(null);}}/>
         <div className="row">
           <button
             className="button outline"
             disabled={index === 0}
-            onClick={() => {flushPendingDrafts("question-change");setIndex(index - 1);}}
+            onClick={() => move(index - 1)}
           >
             Назад
           </button>
           <button
             className="button outline"
             disabled={index === bank.length - 1}
-            onClick={() => {flushPendingDrafts("question-change");setIndex(index + 1);}}
+            onClick={() => move(index + 1)}
           >
             Далее <ArrowRight size={16} />
           </button>
@@ -401,45 +612,15 @@ export function Exam({
           Ответы и разборы откроются после завершения. Неотвеченные задания:{" "}
           {bank.length - answered}.
         </p>
-        <button
-          className="button"
-          onClick={() => {
-            const currentData=snapshot();
-            const actualAnswered=bank.filter(q=>{const d=currentData.drafts[`exam:${session.id}:${q.id}@${q.version}`];return readyAnswerComplete(q,d,"exam");}).length;
-            if (actualAnswered < bank.length && !session.paper) {
-              setError(
-                "Заполните все задания перед отправкой. Можно переключаться по номерам сверху.",
-              );
-              return;
-            }
-            const now = new Date().toISOString();
-            const results = bank.map((q) => ({
-              ...gradeReadyAnswer(
-                q,
-                currentData.drafts[`exam:${session.id}:${q.id}@${q.version}`] ??
-                  emptyDraft(),
-                "exam",
-                attemptContext(
-                  q,
-                  currentData.drafts[`exam:${session.id}:${q.id}@${q.version}`] ??
-                    emptyDraft(),
-                  "exam",
-                  currentData,
-                  session.seenProblemIds === undefined ||
-                    session.seenProblemIds.includes(`${q.id}@${q.version}`),
-                ),
-              ),
-              id: `${session.id}:${q.id}`,
-            }));
-            update((x) => ({
-              ...x,
-              answers: [...x.answers, ...results],
-              exam: { ...session, finishedAt: now },
-            }));
-          }}
-        >
+        {confirmation ? <section aria-label="Подтверждение неполной сдачи">
+          <p role="status">Заполнено {confirmation.filled} из {bank.length} · Пропущено {confirmation.skipped}
+            {confirmation.partial > 0 && ` · Неполных ответов ${confirmation.partial}`}.
+            {" "}Пропуски дадут ноль баллов.</p>
+          <button className="button" onClick={() => finish(true)}>Сдать неполную работу</button>
+          <button className="button outline" onClick={() => setConfirmation(null)}>Вернуться к заданиям</button>
+        </section> : <button className="button" onClick={() => finish()}>
           Завершить и проверить
-        </button>
+        </button>}
         {error && <p role="alert">{error}</p>}
       </div>
     </>

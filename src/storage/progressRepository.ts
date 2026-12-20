@@ -88,12 +88,13 @@ export class ProgressRepository {
       conflict: items.some(
         (x) =>
           !x.journal ||
-          (x.journal.baseRevision !== env.revision &&
-            x.journal.entries.some(
-              (e) =>
-                JSON.stringify(this.data.drafts[e.key]) !==
-                JSON.stringify(e.draft),
-            )),
+          (x.journal.baseRevision !== env.revision && (
+            x.journal.entries.some(e => {
+              const saved = JSON.stringify(this.data.drafts[e.key] ?? null);
+              // An unrelated write may advance the store revision while this field is pending.
+              return saved !== JSON.stringify(e.draft) && saved !== JSON.stringify(e.previous);
+            }) || (x.journal.reference && ![x.journal.reference.previous, x.journal.reference.current]
+              .some(ref => JSON.stringify(ref) === JSON.stringify(this.data.returnContext ?? null))))),
       ),
     };
     setJournalRevision(this.revision);
@@ -163,14 +164,24 @@ export class ProgressRepository {
         seen.set(e.key, encoded);
         drafts[e.key] = e.draft;
       }
-    if (
-      items.every((item) =>
+    const exam = this.data.exam;
+    const positions = new Set(items.flatMap(item => {
+      const p = item.journal?.examPosition;
+      return exam && !exam.finishedAt && p && p.sessionId === exam.id && p.index < exam.problemIds.length ? [p.index] : [];
+    }));
+    const index = positions.size === 1 ? [...positions][0] : exam?.questionIndex;
+    const moved = exam && index !== exam.questionIndex;
+    const references = new Map(items.flatMap(item => item.journal?.reference ?
+      [[JSON.stringify(item.journal.reference.current), item.journal.reference.current] as const] : []));
+    const resumed = references.size === 1 ? [...references.values()][0] : this.data.returnContext;
+    const changedReference = JSON.stringify(resumed) !== JSON.stringify(this.data.returnContext ?? null) && references.size === 1;
+    const changedDraft = !items.every((item) =>
         item.journal!.entries.every(
           (e) =>
             JSON.stringify(this.data.drafts[e.key]) === JSON.stringify(e.draft),
         ),
-      )
-    ) {
+      );
+    if (!changedDraft && !moved && !changedReference) {
       clearRecoveredJournals(this.storage, items);
       this.pending = { items: [], conflict: false };
       return this.data;
@@ -180,8 +191,10 @@ export class ProgressRepository {
     );
     const next = {
       ...this.data,
+      ...(moved ? { exam: { ...exam, questionIndex: index } } : {}),
+      ...(changedReference ? { returnContext: resumed } : {}),
       drafts,
-      archives: [
+      archives: changedDraft ? [
         ...this.data.archives,
         {
           kind: "draft-journal-recovery",
@@ -189,7 +202,7 @@ export class ProgressRepository {
           timestamp: new Date().toISOString(),
           journals: items.map((x) => ({ key: x.key, raw: x.raw })),
         },
-      ],
+      ] : this.data.archives,
     };
     await this.commit(next);
     clearRecoveredJournals(this.storage, items);

@@ -51,6 +51,10 @@ export interface ExamSession {
   startedAt: string;
   finishedAt?: string;
   seenProblemIds?: string[];
+  choiceOrder?: Record<string, string[]>;
+  courseCheck?: true;
+  writtenProblemIds?: string[];
+  questionIndex?: number;
   paper?: PaperSnapshot;
 }
 export interface Progress {
@@ -69,7 +73,8 @@ export interface Progress {
     timestamp: string;
     checkedIndices: number[];
   }[];
-  returnContext?: { route: string; problemId: string; targetRoute?: string; scrollY?: number } | null;
+  learningPath?: { scenario: "course" | "diagnostic"; route: string; step?: string; scroll?: number };
+  returnContext?: { route: string; problemId: string; targetRoute?: string; scrollY?: number; fieldId?: string } | null;
   errorReviews?: {
     answerId: string;
     stageId: string;
@@ -78,6 +83,11 @@ export interface Progress {
     note: string;
     timestamp: string;
   }[];
+}
+export function validReturnContext(value: unknown): value is NonNullable<Progress["returnContext"]> {
+  return object(value) && typeof value.route === "string" && typeof value.problemId === "string" &&
+    (value.fieldId === undefined || typeof value.fieldId === "string") &&
+    (value.scrollY === undefined || (typeof value.scrollY === "number" && Number.isFinite(value.scrollY) && value.scrollY >= 0));
 }
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -235,16 +245,13 @@ export function validProgress(x: unknown): x is Progress {
       ))
   )
     return false;
-  if (
-    x.returnContext !== undefined &&
-    x.returnContext !== null &&
-    (!object(x.returnContext) ||
-      typeof x.returnContext.route !== "string" ||
-      typeof x.returnContext.problemId !== "string" ||
-      (x.returnContext.scrollY !== undefined && (typeof x.returnContext.scrollY !== "number" ||
-        !Number.isFinite(x.returnContext.scrollY) || x.returnContext.scrollY < 0)))
-  )
-    return false;
+  const routeValue = (value: unknown) => typeof value === "string" && /^[a-z]+(?:\/[A-Za-z0-9-]+){0,3}$/.test(value);
+  if (x.learningPath !== undefined && (!object(x.learningPath) ||
+      !["course", "diagnostic"].includes(x.learningPath.scenario as string) || !routeValue(x.learningPath.route) ||
+      (x.learningPath.step !== undefined && !routeValue(x.learningPath.step)) ||
+      (x.learningPath.scroll !== undefined && (typeof x.learningPath.scroll !== "number" ||
+        !Number.isFinite(x.learningPath.scroll) || x.learningPath.scroll < 0)))) return false;
+  if (x.returnContext != null && !validReturnContext(x.returnContext)) return false;
   if (
     !x.answers.every(
       (a) =>
@@ -323,6 +330,16 @@ export function validProgress(x: unknown): x is Progress {
           )[id] === "string",
       ) &&
       (x.exam.seenProblemIds === undefined || strings(x.exam.seenProblemIds)) &&
+      (x.exam.courseCheck === undefined || x.exam.courseCheck === true) &&
+      (x.exam.writtenProblemIds === undefined ||
+        (x.exam.courseCheck === true && strings(x.exam.writtenProblemIds) &&
+          new Set(x.exam.writtenProblemIds).size === x.exam.writtenProblemIds.length &&
+          x.exam.writtenProblemIds.every(id => (x.exam as ExamSession).problemIds.includes(id)))) &&
+      (x.exam.questionIndex === undefined || (typeof x.exam.questionIndex === "number" && Number.isInteger(x.exam.questionIndex) &&
+        x.exam.questionIndex >= 0 && x.exam.questionIndex < x.exam.problemIds.length)) &&
+      (x.exam.choiceOrder === undefined || (object(x.exam.choiceOrder) &&
+        Object.entries(x.exam.choiceOrder).every(([id, order]) =>
+          (x.exam as ExamSession).problemIds.includes(id) && strings(order) && order.length === 4 && new Set(order).size === 4))) &&
       (x.exam.paper === undefined ||
         (validPaperSnapshot(x.exam.paper) &&
           JSON.stringify(x.exam.paper.problemIds) ===
@@ -408,6 +425,7 @@ export function mergeProgress(current: Progress, incoming: unknown): Progress {
               JSON.stringify(x.checkedIndices) === JSON.stringify(e.checkedIndices)),
         ) === i,
     ),
+    ...(current.learningPath || incoming.learningPath ? { learningPath: current.learningPath ?? incoming.learningPath } : {}),
     returnContext: current.returnContext ?? incoming.returnContext ?? null,
     errorReviews: [
       ...(current.errorReviews ?? []),

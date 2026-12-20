@@ -1,3 +1,4 @@
+import { addContinuousPractice } from "../exam/continuous-cases";
 import { lazy, Suspense } from "react";
 import {
   topics,
@@ -69,18 +70,18 @@ const pack: ModulePack = {
       fixedProblemIds: ["T3-Q29", "T3-Q15"],
     },
     lessonEnhancements: {
-      "T3-01":{beforeSections:<Suspense fallback={<p>Загрузка схемы…</p>}><CausalDiagram kind="cash"/></Suspense>},
-      "T3-06":{beforeSections:<Suspense fallback={<p>Загрузка схемы…</p>}><CausalDiagram kind="dupont"/></Suspense>},
+      "T3-01":{beforeSections:<Suspense fallback={<p data-lesson-enhancement-loading>Загрузка схемы…</p>}><CausalDiagram kind="cash"/></Suspense>},
+      "T3-06":{beforeSections:<Suspense fallback={<p data-lesson-enhancement-loading>Загрузка схемы…</p>}><CausalDiagram kind="dupont"/></Suspense>},
       "T3-03": {
         beforeSections: (
-          <Suspense fallback={<p>Загрузка модели…</p>}>
+          <Suspense fallback={<p data-lesson-enhancement-loading>Загрузка модели…</p>}>
             <NwcLab />
           </Suspense>
         ),
       },
       "T3-11": {
         beforeSections: (
-          <Suspense fallback={<p>Загрузка модели…</p>}>
+          <Suspense fallback={<p data-lesson-enhancement-loading>Загрузка модели…</p>}>
             <IntegratedModel />
           </Suspense>
         ),
@@ -88,4 +89,4 @@ const pack: ModulePack = {
     },
   },
 };
-export default pack;
+export default addContinuousPractice(pack);

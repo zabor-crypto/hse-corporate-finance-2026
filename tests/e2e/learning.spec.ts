@@ -48,8 +48,10 @@ test("Pages subdirectory loads assets, version, navigation and keyboard skip lin
   await expect(page.getByRole("heading", { name: "Подготовка к экзамену 28 декабря" })).toBeVisible();
   await page.locator('main a[href="#/review/T4"]').click();
   await expect(page).toHaveURL(/#\/review\/T4$/);
-  await page.getByRole("link", { name: "Начать самостоятельную задачу" }).click();
-  await expect(page).toHaveURL(/#\/practice\/T4-L2-01$/);
+  await page.getByRole("link", { name: "Начать урок", exact: true }).click();
+  await expect(page).toHaveURL(/#\/learn\/T4-01$/);
+  await page.getByRole("link", { name: "К самостоятельной задаче", exact: true }).click();
+  await expect(page).toHaveURL(/#\/practice\/T4-C01$/);
   await noPageOverflow(page);
 });
 

@@ -27,6 +27,9 @@ export function rebaseProgress(
     lessons: changedMap(base.lessons, current.lessons, committed.lessons),
     drafts: changedMap(base.drafts, current.drafts, committed.drafts),
     exam: same(base.exam, current.exam) ? committed.exam : current.exam,
+    ...(current.learningPath || committed.learningPath ? {
+      learningPath: same(base.learningPath, current.learningPath) ? committed.learningPath : current.learningPath,
+    } : {}),
     returnContext: same(base.returnContext, current.returnContext)
       ? committed.returnContext
       : current.returnContext,

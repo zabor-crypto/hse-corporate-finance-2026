@@ -1,7 +1,9 @@
+import { courseAliases } from "../exam/course-program";
+import { afterStudyStep, coursePracticePosition, courseRoute, studyStep } from "../exam/course-path";
 import { ExamContents, ExamFormulaIndex, ExamHome, ExamTopic } from "../views/ExamStudy";
 import { isSupportContext, isSupportTransition } from "../pedagogy/return-context";
 import { StorageStatus } from "../components/StorageStatus";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   getActivePack,
   useActivePack,
@@ -12,6 +14,8 @@ import {
 } from "../runtime";
 import { useProgress } from "../storage/useProgress";
 import { flushPendingDrafts } from "../storage/useEditableDraft";
+import { journalReturnContext } from "../storage/draftJournal";
+import type { Progress } from "../storage/progress";
 import { buildInfo } from "./build";
 import {
   ArrowRight,
@@ -76,13 +80,19 @@ export default function App() {
   } = useProgress();
   const [route, setRoute] = useState(location.hash.slice(2) || "home/FINAL");
   const routeRef = useRef(route);
+  const initialRoute = useRef(route);
+  const initialRestored = useRef(false);
   const referenceHop = useRef<string | null>(null);
-  const practicePosition = useRef<{ route: string; y: number } | null>(null);
+  const practicePosition = useRef<{ route: string; y: number; fieldId?: string } | null>(null);
   const [mobile, setMobile] = useState(false);
   const active = useActivePack();
   const [loadError, setLoadError] = useState("");
   const [requestedModule, setRequestedModule] = useState<string | null>(null);
-  const [page, routeId] = route.split("/");
+  const [page, routeId, routeSuffix] = route.split("/");
+  const alias = page === "practice" ? courseAliases[routeId] : undefined;
+  useEffect(() => {
+    if (alias) location.replace(href(`practice/${alias}${routeSuffix ? `/${routeSuffix}` : ""}`));
+  }, [alias, routeSuffix]);
   const wanted = moduleIdFromRoute(page, routeId, active?.id);
   useEffect(() => {
     let cancelled = false;
@@ -106,8 +116,18 @@ export default function App() {
     };
   }, [wanted]);
   const returnTo = isSupportContext(data.returnContext, route) ? data.returnContext?.route : null;
-  const clearReturnContext = () => update(p => p.returnContext ? {...p, returnContext: null} : p);
+  const saveReference = useCallback((value: NonNullable<Progress["returnContext"]> | null) => {
+    update(p => {
+      const previous = p.returnContext ?? null;
+      if (!previous && !value) return p;
+      journalReturnContext(value, previous);
+      return { ...p, returnContext: value };
+    });
+  }, [update]);
+  const clearReturnContext = () => saveReference(null);
   useEffect(() => {
+    const restoration = history.scrollRestoration;
+    history.scrollRestoration = "manual";
     const nav = () => {
       const previousFocus = document.activeElement;
       flushPendingDrafts("navigation");
@@ -115,14 +135,26 @@ export default function App() {
       const context = getCurrent().returnContext;
       practicePosition.current = context?.route === nextRoute && context.scrollY !== undefined &&
         isSupportContext(context, routeRef.current) && nextRoute.startsWith("practice/")
-        ? { route: nextRoute, y: context.scrollY }
+        ? { route: nextRoute, y: context.scrollY, fieldId: context.fieldId }
         : null;
       const continuingReference = referenceHop.current === nextRoute && isSupportContext(context, routeRef.current);
       referenceHop.current = null;
       if (context && continuingReference)
-        update(p => p.returnContext ? {...p, returnContext: {...p.returnContext, targetRoute: nextRoute}} : p);
+        saveReference({ ...context, targetRoute: nextRoute });
       else if (context && !isSupportTransition(context, routeRef.current, nextRoute))
-        update(p => p.returnContext ? {...p, returnContext: null} : p);
+        saveReference(null);
+      const path = getCurrent().learningPath;
+      const nextStep = courseRoute(nextRoute);
+      const currentStep = path?.step ?? path?.route ?? "";
+      const inSequence = nextStep === currentStep || nextStep === afterStudyStep(currentStep)?.route;
+      const inReference = continuingReference || isSupportContext(context, nextRoute);
+      const afterA = /^practice\/[^/]+\/after-a(?:-study)?$/.test(nextRoute);
+      if (path && (path.scenario === "course"
+        ? inSequence || inReference || afterA
+        : !(nextRoute === "home/FINAL" || nextRoute.startsWith("catalog/") || nextRoute === "curriculum"))) {
+        update(state => ({ ...state, learningPath: { ...path, route: nextRoute,
+          ...(path.scenario === "course" && inSequence && !inReference ? { step: nextStep } : {}), scroll: 0 } }));
+      }
       routeRef.current = nextRoute;
       setRoute(nextRoute);
       setMobile(false);
@@ -135,9 +167,41 @@ export default function App() {
       });
     };
     window.addEventListener("hashchange", nav);
-    return () => window.removeEventListener("hashchange", nav);
-  }, [getCurrent, update]);
-  if (!ready || !active || requestedModule !== wanted)
+    return () => {
+      window.removeEventListener("hashchange", nav);
+      history.scrollRestoration = restoration;
+    };
+  }, [getCurrent, saveReference, update]);
+  useEffect(() => {
+    if (!ready || !active || requestedModule !== wanted || alias) return;
+    const saved = getCurrent().learningPath;
+    if (!initialRestored.current) {
+      initialRestored.current = true;
+      if (saved?.route === initialRoute.current && saved.scroll) {
+        requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, saved.scroll ?? 0)));
+      }
+    }
+    if (!saved || saved.route !== route) return;
+    let timeout: number | undefined;
+    const persist = () => {
+      if (routeRef.current !== route) return;
+      const scroll = window.scrollY;
+      update(state => state.learningPath?.route === route && state.learningPath.scroll !== scroll
+        ? { ...state, learningPath: { ...state.learningPath, scroll } } : state);
+    };
+    const onScroll = () => {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(persist, 220);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", persist);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", persist);
+    };
+  }, [route, ready, active, requestedModule, wanted, getCurrent, update]);
+  if (!ready || !active || requestedModule !== wanted || alias)
     return (
       <main id="main" tabIndex={-1}>
         <h1>
@@ -195,13 +259,20 @@ export default function App() {
     },
     { to: "progress", label: "Мой прогресс", icon: ChartNoAxesCombined },
   ];
-  const support = (target: string, mode?: "practice" | "study" | "exam") => {
+  const begin = (scenario: "course" | "diagnostic", route: string) => update(state => ({
+    ...state, learningPath: { scenario, route, ...(scenario === "course" ? { step: route } : {}), scroll: 0 },
+  }));
+  const path = data.learningPath;
+  const inCourse = path?.scenario === "course" && !returnTo && courseRoute(route) === (path.step ?? path.route)
+    && Boolean(studyStep(courseRoute(route)));
+  const afterA = section === "practice" && (anchor === "after-a" || anchor === "after-a-study");
+  const newCourseStep = afterA ? afterStudyStep("exam/FINAL/variant-a")
+    : inCourse ? afterStudyStep(courseRoute(route)) : null;
+  const support = (target: string, mode?: "practice" | "study" | "exam", fieldId?: string) => {
     flushPendingDrafts("navigation");
-    update((p) => ({
-      ...p,
-      returnContext: route.startsWith("practice/") && publishedProblemContent().some(p => p.id === route.split("/")[1])
-        ? {route: `practice/${routeId}${mode === "study" ? "/study" : ""}`, problemId: routeId, targetRoute: target, scrollY: window.scrollY} : null,
-    }));
+    saveReference(route.startsWith("practice/") && publishedProblemContent().some(p => p.id === route.split("/")[1])
+        ? {route: `practice/${routeId}${afterA ? "/after-a" : ""}${mode === "study" ? (afterA ? "-study" : "/study") : ""}`, problemId: routeId, targetRoute: target, scrollY: window.scrollY, ...(fieldId ? { fieldId } : {})} : null,
+    );
     location.hash = href(target);
   };
   return (
@@ -311,7 +382,7 @@ export default function App() {
             <span /> Учебная версия · {buildInfo.version}
           </span>
         </header>
-        <main id="main" tabIndex={-1} onClickCapture={event => {
+        <main id="main" tabIndex={-1} data-learning-route={route} onClickCapture={event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           const link = event.target instanceof Element ? event.target.closest("a[data-continues-reference]") : null;
           const target = link?.getAttribute("href")?.slice(2);
@@ -346,9 +417,9 @@ export default function App() {
           )}
           <Suspense fallback={<p role="status">Загрузка страницы…</p>}>
             {section === "home" && (
-              active.id === "FINAL" ? <ExamHome data={data} anchor={anchor} /> : <Home data={data} doneLessons={doneLessons} />
+              active.id === "FINAL" ? <ExamHome data={data} anchor={anchor} begin={begin} /> : <Home data={data} doneLessons={doneLessons} />
             )}
-            {section === "review" && (id === "FINAL" ? <ExamContents /> : <ExamTopic id={id} anchor={anchor} />)}
+            {section === "review" && (id === "FINAL" ? <ExamContents /> : <ExamTopic id={id} anchor={anchor} course={inCourse} />)}
             {section === "learn" && (
               <LessonView
                 key={id}
@@ -356,25 +427,32 @@ export default function App() {
                 anchor={anchor}
                 data={data}
                 update={update}
+                course={inCourse}
               />
             )}
             {(section === "practice" || section === "catalog") && (
               <Practice
-                key={(id ?? "catalogue") + (anchor === "study" ? "/study" : "")}
-                initialMode={anchor === "study" ? "study" : "practice"}
+                key={(id ?? "catalogue") + (anchor === "study" || anchor === "after-a-study" ? "/study" : "")}
+                initialMode={anchor === "study" || anchor === "after-a-study" ? "study" : "practice"}
                 id={id}
                 data={data}
                 update={update}
                 support={support}
                 saveUpdate={updateAndSave}
                 returnScroll={practicePosition.current?.route === route ? practicePosition.current.y : undefined}
+                courseNext={newCourseStep}
+                coursePosition={inCourse ? coursePracticePosition(courseRoute(route)) : undefined}
+                afterA={afterA}
+                returnField={practicePosition.current?.route === route ? practicePosition.current.fieldId : undefined}
                 {...{ catalog: section === "catalog", getCurrent }}
               />
             )}
             {section === "exam" && (
               <Exam
-                key={active.id + (anchor === "diagnostic" ? "/diagnostic" : "")}
+                key={active.id + (anchor ? `/${anchor}` : "")}
                 diagnostic={anchor === "diagnostic"}
+                courseCheck={anchor === "course-check"}
+                comprehensive={anchor === "comprehensive"}
                 preferredVariant={anchor === "variant-a" ? "a" : anchor === "variant-b" ? "b" : undefined}
                 data={data}
                 update={update}
@@ -420,6 +498,9 @@ export default function App() {
                 <Link to="home">К обзору</Link>
               </div>
             )}
+            {newCourseStep && (section === "learn" || section === "review") && <p><Link className="button" to={newCourseStep.route} courseNext>
+              {newCourseStep.label}
+            </Link></p>}
           </Suspense>
           <footer>
             <span data-testid="build-version" title={buildInfo.commit}>

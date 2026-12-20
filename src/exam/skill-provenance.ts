@@ -12,6 +12,39 @@ type SkillProvenance = {
 const lecture = (pages: string) => `Курс корпоративных финансов, физические страницы PDF ${pages}`;
 
 const provenance: Record<string, SkillProvenance> = {
+  tsr: {
+    source: "Авторский пример владения и выплаты акционеру.", status: "author-extension", requires: ["dates"], example: "T2-02/s0",
+    diagnostic: "Разделите изменение цены и денежную выплату. Для обоих компонентов используйте цену входа.",
+  },
+  choices: {
+    source: "Авторский пример о риске альтернативы, стимулах руководителя и публичной информации.",
+    status: "author-extension", requires: [], example: "T1-01/s0",
+    diagnostic: "Сопоставьте доходность проекта с альтернативой того же риска и срока.",
+  },
+  "share-classes": {
+    source: "Авторский пример оценки двух классов акций.", status: "author-extension", requires: [], example: "T2-02/s0",
+    diagnostic: "Оцените каждый класс отдельно. Доля свободного обращения не меняет число выпущенных акций в обращении.",
+  },
+  "bank-balance": {
+    source: "Авторский баланс банка и сценарий оттока депозитов.", status: "author-extension", requires: ["statements"], example: "T3-01/balance-and-cash",
+    diagnostic: "Различите право банка на платежи от заёмщика и обязательство вернуть депозит.",
+  },
+  inflation: {
+    source: "Авторские примеры полной индексации и фиксированных номинальных расходов.", status: "author-extension", requires: ["rates", "npv", "irr"], example: "T4-05/inflation-financing",
+    diagnostic: "Проверьте, можно ли вынести один множитель инфляции из всего чистого потока.",
+  },
+  "revenue-target": {
+    source: "Авторская проверка порога выручки через приведённый операционный поток.", status: "author-extension", requires: ["break-even"], example: "T5-01/s1",
+    diagnostic: "Найдите требуемый денежный поток, затем решите уравнение для выручки после учёта налога.",
+  },
+  lease: {
+    source: "Авторское сравнение лизинга и покупки на одинаковом горизонте.", status: "author-extension", requires: ["dates", "flows"], example: "T5-03/s1",
+    diagnostic: "Приведите сопоставимые посленалоговые затраты на одну дату и включите остаточную стоимость.",
+  },
+  "growth-value": {
+    source: "Авторская проверка добавочной стоимости от новых вложений.", status: "author-extension", requires: ["npv", "wacc"], example: "T6-01/s0",
+    diagnostic: "Сравните доходность новых вложений с ценой капитала для их риска.",
+  },
   rates: {
     source: lecture("14–15 и 21–23"), status: "source-confirmed", requires: [],
     diagnostic: "Проверьте частоту начисления и период, за который выражена ставка.",

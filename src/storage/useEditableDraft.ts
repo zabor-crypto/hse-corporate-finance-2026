@@ -35,6 +35,7 @@ export function useEditableDraft({
   delayMs?: number;
 }) {
   const state = useRef({ key, latest: saved ?? empty(), dirty: false, commit });
+  const previous = useRef<Draft | null>(saved ?? null);
   state.current.commit = commit;
   const [view, setView] = useState(() => ({
     key,
@@ -62,6 +63,7 @@ export function useEditableDraft({
   const switching = state.current.key !== key;
   const rendered = switching ? (saved ?? empty()) : view.draft;
   useLayoutEffect(() => {
+    previous.current = saved ?? null;
     if (state.current.key !== key) {
       flush("question-change");
       state.current = { key, latest: saved ?? empty(), dirty: false, commit };
@@ -72,7 +74,7 @@ export function useEditableDraft({
       !state.current.latest.assistanceUsed
     ) {
       state.current.latest = { ...state.current.latest, assistanceUsed: true };
-      journalDraft(key, state.current.latest);
+      journalDraft(key, state.current.latest, previous.current);
       setView({ key, draft: state.current.latest, pending: true });
     } else if (
       !state.current.dirty &&
@@ -86,7 +88,7 @@ export function useEditableDraft({
   const change = useCallback(
     (next: Draft) => {
       const s = state.current;
-      journalDraft(s.key, next);
+      journalDraft(s.key, next, previous.current);
       s.latest = next;
       s.dirty = true;
       setView({ key: s.key, draft: next, pending: true });

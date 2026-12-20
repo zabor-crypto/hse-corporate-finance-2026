@@ -1,5 +1,8 @@
 /** Display labels only. Historical problem IDs, versions, titles and attempt snapshots are untouched. */
 export const problemLabels: Readonly<Record<string, string>> = {
+  'T1-CP-01': 'Три выплаты фонда',
+  'T2-CP-02': 'Месячные цены акции',
+  'T4-ED-N3': 'Три сценария проекта',
   'C3-T01': 'Показатель на дату и результат за период',
   'C3-T02': 'Выплата дивидендов в отчётности',
   'C3-T03': 'Продажа с отсрочкой и оплата старого долга',

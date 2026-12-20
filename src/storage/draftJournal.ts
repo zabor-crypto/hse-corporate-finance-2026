@@ -1,21 +1,28 @@
-import { validDraft, type Draft, type Progress } from "./progress";
+import { validDraft, validReturnContext, type Draft, type Progress } from "./progress";
 export const JOURNAL_PREFIX = "cflos.pending.v2.";
 export interface JournalEntry {
   id: string;
   key: string;
   draft: Draft;
+  previous?: Draft | null;
 }
+interface ExamPosition { sessionId: string; index: number }
+type Reference = NonNullable<Progress["returnContext"]> | null;
 export interface DraftJournal {
   schema: 1;
   writer: string;
   baseRevision: number;
   entries: JournalEntry[];
+  examPosition?: ExamPosition;
+  reference?: { previous: Reference; current: Reference };
 }
 let writer =
   globalThis.crypto?.randomUUID?.() ?? `draft-${Date.now()}-${Math.random()}`;
 let revision = 0,
   sequence = 0;
 let entries: JournalEntry[] = [];
+let examPosition: ExamPosition | undefined;
+let reference: DraftJournal["reference"];
 let journalError = "";
 const listeners = new Set<() => void>();
 const publish = (message: string) => {
@@ -47,11 +54,11 @@ function persist() {
     return false;
   }
   try {
-    if (!entries.length) s.removeItem(JOURNAL_PREFIX + writer);
+    if (!entries.length && !examPosition && !reference) s.removeItem(JOURNAL_PREFIX + writer);
     else
       s.setItem(
         JOURNAL_PREFIX + writer,
-        JSON.stringify({ schema: 1, writer, baseRevision: revision, entries }),
+        JSON.stringify({ schema: 1, writer, baseRevision: revision, entries, examPosition, reference }),
       );
     publish("");
     return true;
@@ -63,9 +70,19 @@ function persist() {
   }
 }
 /** A small synchronous raw-string journal, separate from immutable legacy v1 bytes. */
-export function journalDraft(key: string, draft: Draft) {
+export function journalDraft(key: string, draft: Draft, previous?: Draft | null) {
+  const pending = entries.find(entry => entry.key === key);
   entries = entries.filter((e) => e.key !== key);
-  entries.push({ id: `${writer}:${++sequence}`, key, draft });
+  entries.push({ id: `${writer}:${++sequence}`, key, draft, previous: pending ? pending.previous : previous });
+  return persist();
+}
+export function journalExamPosition(sessionId: string, index: number) {
+  examPosition = { sessionId, index };
+  return persist();
+}
+export function journalReturnContext(current: Reference, previous: Reference) {
+  if (same(current, previous)) return true;
+  reference = { previous: reference ? reference.previous : previous, current };
   return persist();
 }
 export function setJournalRevision(next: number) {
@@ -74,6 +91,8 @@ export function setJournalRevision(next: number) {
 export function acknowledgeDrafts(data: Progress, next: number) {
   revision = next;
   entries = entries.filter((e) => !same(data.drafts[e.key], e.draft));
+  if (examPosition && examPosition.sessionId === data.exam?.id && examPosition.index === data.exam.questionIndex) examPosition = undefined;
+  if (reference && same(reference.current, data.returnContext ?? null)) reference = undefined;
   persist();
 }
 export function validJournal(value: unknown): value is DraftJournal {
@@ -84,13 +103,18 @@ export function validJournal(value: unknown): value is DraftJournal {
     typeof j.writer === "string" &&
     Number.isSafeInteger(j.baseRevision) &&
     j.baseRevision >= 0 &&
+    (j.examPosition === undefined || (!!j.examPosition && typeof j.examPosition.sessionId === "string" &&
+      Number.isSafeInteger(j.examPosition.index) && j.examPosition.index >= 0)) &&
+    (j.reference === undefined || (!!j.reference &&
+      (j.reference.previous === null || validReturnContext(j.reference.previous)) &&
+      (j.reference.current === null || validReturnContext(j.reference.current)))) &&
     Array.isArray(j.entries) &&
     j.entries.every(
       (e) =>
         !!e &&
         typeof e.id === "string" &&
         typeof e.key === "string" &&
-        validDraft(e.draft),
+        validDraft(e.draft) && (e.previous === undefined || e.previous === null || validDraft(e.previous)),
     )
   );
 }

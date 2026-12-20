@@ -1,15 +1,30 @@
 import { coverageFor } from "../exam/coverage";
+import { nextPractice, practiceIndex } from "../exam/next-practice";
 import { getActivePack } from "../runtime";
 import { useState } from "react";
 import type { Problem } from "../content/types";
 import type { AnswerRecord, Draft, Mode, Progress } from "../storage/progress";
 import { reasoningStatus, draftKey } from "../storage/progress";
+import { journalDraft, journalReturnContext } from "../storage/draftJournal";
 import { assessedStages, gradeAttempt } from "../engine/grading/attempt";
 import { unitPolicy, units } from "../engine/grading/units";
 import { Link, pct, emptyDraft } from "./Common";
 import { remedyRouteFor } from "../curriculum/errors";
 import { answerFeedback } from "../pedagogy/feedback";
+import { stageWorkedCalculation } from "../exam/stage-worked-calculations";
 export const grade = gradeAttempt;
+
+function numericInputNote(tolerance: number, unit: string) {
+  const places = Math.round(-Math.log10(2 * tolerance));
+  if (places >= 0 && places <= 6 && Math.abs(tolerance - 0.5 * 10 ** -places) < 1.1e-9) {
+    return places === 0 ? "Округлите до целого в выбранной единице." :
+      `Округлите до ${places} знаков после запятой (${unit}).`;
+  }
+  if (tolerance <= 1e-8) return "Введите точное значение в выбранной единице.";
+  const display = tolerance.toLocaleString("ru-RU", { maximumSignificantDigits: 3 });
+  return `Допуск ±${display} ${unit}. При выборе другой единицы допуск пересчитывается.`;
+}
+
 export function QuestionFields({
   p,
   draft,
@@ -30,6 +45,8 @@ export function QuestionFields({
     : assessed;
   return (
     <>
+      {p.options && <p>{p.selectFalse ? <>Отметьте точный набор <strong>неверных</strong> утверждений.</> :
+        p.type === "multi" ? "Отметьте точный набор верных утверждений." : "Выберите один вариант."}</p>}
       {p.options?.map((o) => (
         <label
           className={`option ${draft.selected.includes(o.id) ? "chosen" : ""}`}
@@ -82,6 +99,7 @@ export function QuestionFields({
                 }
               />
               <select
+                id={`${p.id}-${s.id}-unit`}
                 aria-label={`Единица ответа: ${s.label}`}
                 disabled={disabled}
                 value={draft.units?.[s.id] ?? ""}
@@ -101,7 +119,7 @@ export function QuestionFields({
               </select>
             </div>
             <small>
-              Допуск ±{s.tolerance.toLocaleString("ru-RU", {maximumFractionDigits: 10})} {s.unit === "млн ₽" && s.label.includes("в год") ? "млн ₽ в год" : s.unit}. При выборе другой единицы допуск пересчитывается. Десятичная запятая допустима.
+              {numericInputNote(s.tolerance, s.unit === "млн ₽" && s.label.includes("в год") ? "млн ₽ в год" : s.unit)} Десятичная запятая допустима.
             </small>
           </div>
         );
@@ -218,12 +236,18 @@ export function Feedback({
   data,
   update,
   returnRoute,
+  returnField,
+  showTransfer = true,
+  showQuestionPoints = false,
 }: {
   p: Problem;
   result: AnswerRecord;
   data?: Progress;
   update?: (fn: (p: Progress) => Progress) => void;
   returnRoute?: string;
+  returnField?: string;
+  showTransfer?: boolean;
+  showQuestionPoints?: boolean;
 }) {
   const coverage = coverageFor(p.id);
   const failedStage = result.stageResults.find(stage => !stage.correct)?.id;
@@ -232,18 +256,22 @@ export function Feedback({
   const openReference = (targetRoute: string) => {
     if (!update || !returnRoute) return;
     update(state => {
-      const returnContext = { route: returnRoute, problemId: p.id, targetRoute, scrollY: window.scrollY };
+      const returnContext = { route: returnRoute, problemId: p.id, targetRoute, scrollY: window.scrollY, ...(returnField ? { fieldId: returnField } : {}) };
+      journalReturnContext(returnContext, state.returnContext ?? null);
       if (!returnRoute.startsWith("practice/")) return { ...state, returnContext };
       const key = `${p.id}@${p.version}`;
       const old = state.exposures?.[key];
-      const mode = returnRoute.endsWith("/study") ? "study" : "practice";
+      const mode = /(?:\/study|\/after-a-study)$/.test(returnRoute) ? "study" : "practice";
       const draft = draftKey(mode, p.id, p.version);
+      const previousDraft = state.drafts[draft] ?? null;
+      const assistedDraft = { ...(previousDraft ?? emptyDraft()), assistanceUsed: true };
+      journalDraft(draft, assistedDraft, previousDraft);
       return {
         ...state,
         returnContext,
         drafts: {
           ...state.drafts,
-          [draft]: { ...(state.drafts[draft] ?? emptyDraft()), assistanceUsed: true },
+          [draft]: assistedDraft,
         },
         exposures: {
           ...state.exposures,
@@ -256,12 +284,8 @@ export function Feedback({
       };
     });
   };
-  const next = data && coverage
-    .filter(skill => skill.practice === p.id || skill.transfer === p.id || p.id.startsWith("FINAL-"))
-    .map(skill => skill.practice === p.id ? skill.transfer : skill.practice)
-    .find(id => id && id !== p.id
-      && !data.answers.some(answer => answer.problemId === id)
-      && !Object.keys(data.exposures ?? {}).some(key => key.startsWith(id + "@")));
+  const step = showTransfer && data && nextPractice(practiceIndex, data, { fromId: p.id, topic: coverage[0]?.topicId, afterHelp: true });
+  const next = step && step.reason === "transfer" ? step.id : undefined;
   const sheetRoute = coverage.length ? `review/${coverage[0].topicId}/${coverage[0].id}` : null;
   const [checked, setChecked] = useState<number[]>([]);
   const state = data
@@ -273,7 +297,9 @@ export function Feedback({
       role="status"
     >
       <h3>
-        Числа и выбор вариантов: {pct(result.objectiveScore ?? result.score)}
+        {showQuestionPoints
+          ? `За это задание ${(result.objectiveScore ?? result.score).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} из 1 балла`
+          : `Числа и выбор вариантов: ${pct(result.objectiveScore ?? result.score)}`}
       </h3>
       <p>
         {statusLabels[state]}. Автоматический балл не подтверждает понимание; программа не проверяет содержание объяснения.
@@ -282,6 +308,8 @@ export function Feedback({
       {sheetRoute && <p>
         {result.mode !== "exam" && `Лист A4 №${coverage[0].sheet} · `}
         <Link to={sheetRoute} onClick={() => openReference(sheetRoute)}>Справочник по механизму</Link>
+        {" · "}<Link to={`sheets/FINAL/sheet-${coverage[0].sheet}`}
+          onClick={() => openReference(`sheets/FINAL/sheet-${coverage[0].sheet}`)}>Открыть A4</Link>
       </p>}
       {result.unitsStatus === undefined && (
         <p>Историческая запись: единицы ответа отдельно не проверялись.</p>
@@ -293,6 +321,19 @@ export function Feedback({
           {!r.correct && <p><b>Первый шаг.</b> {help.firstStep}</p>}
         </div>;
       })}
+      {!!p.commonErrors?.length && result.stageResults.some(stage => !stage.correct && stage.errorCode === "VALUE") &&
+        <details><summary>Что стоит перепроверить</summary><ul>{p.commonErrors.map(error => <li key={error.code}>{error.message}</li>)}</ul></details>}
+      {p.options && <ul>{p.options.map(option => {
+        const correct = p.correctOptionIds?.includes(option.id);
+        const chosen = result.userResponse.selected.includes(option.id);
+        const truth = option.statementTrue;
+        return <li key={option.id}>{option.label} · {correct ? chosen ? "выбрано верно" : "нужный вариант пропущен" :
+          chosen ? "лишний выбор" : "отвергнуто верно"}
+          {truth !== undefined && ` · утверждение ${truth ? "верно" : "неверно"}`}
+          {option.explanation && <p>{option.explanation}</p>}</li>;
+      })}</ul>}
+      {p.id === "T4-READY-RISK" && <p>Самопроверка решения: вероятность отрицательного NPV 25% выше лимита 20%. По правилу задачи проект отклоняется.</p>}
+      {p.stages.length > 1 && <p>Вес видимого шага указан в разборе. Следующий шаг сверяется со своим эталоном, ошибка из предыдущего поля в него не переносится.</p>}
       {p.reasoning && (
         <details className="reasoning-box">
           <summary>Самопроверка объяснения — отдельно от балла</summary>
@@ -343,15 +384,13 @@ export function Feedback({
         {p.solution.map((s, i) => (
           <p key={i}>{s}</p>
         ))}
-        {p.stages.map((s) => (
-          <p key={s.id}>
-            <b>
-              {s.label}: {s.expected} {s.unit}
-            </b>
-            <br />
-            {s.solution}
-          </p>
-        ))}
+        {p.stages.filter(s => result.stageResults.some(resultStage => resultStage.id === s.id)).map((stage) => {
+          const calculation = stageWorkedCalculation(p, stage);
+          return <p key={stage.id}>
+            <b>{stage.label}: {stage.expected} {stage.unit} · вес {stage.weight}</b>
+            {calculation && <><br />{calculation}</>}
+          </p>;
+        })}
       </details>
       {result.score < 1 && (
         <div className="diagnostic">
@@ -361,7 +400,7 @@ export function Feedback({
           >
             Вернуться к экономической логике
           </Link>
-          {coverage.length > 0 && (next ? <p><Link to={`practice/${next}`}>Новая задача на этот механизм</Link></p> :
+          {showTransfer && coverage.length > 0 && (next ? <p><Link to={`practice/${next}`}>Новая задача на этот механизм</Link></p> :
             <p>В компактном ядре нет другой невиданной постановки на этот шаг. Сверьте разбор перед повтором.</p>)}
         </div>
       )}

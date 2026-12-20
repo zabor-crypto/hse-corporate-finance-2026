@@ -25,11 +25,18 @@ for (const item of activeCases) {
     await page.reload();
     await page.getByRole("button", { name: "К заданию · продолжить с черновиком" }).click();
     await expect(field).toHaveValue("−999,99");
-    // Revealed help may shorten the page. The browser clamps to the closest available scroll position.
-    await expect.poll(() => page.evaluate(position => {
+    await expect(field).toBeFocused();
+    await expect(page.locator(".answer-stage").filter({ has: field }).getByLabel(/^Единица ответа/)).toHaveValue(item.unit);
+    // Preserve the previous position when it still shows the field. On narrow screens,
+    // the old help link can be far below the editor, so the field must be revealed.
+    await expect.poll(() => field.evaluate((node, position) => {
       const max = document.documentElement.scrollHeight - innerHeight;
-      return Math.abs(scrollY - Math.min(position, max));
-    }, initialY)).toBeLessThan(16);
+      const restoredY = Math.min(position, max);
+      const box = node.getBoundingClientRect();
+      const initialFieldTop = box.top + scrollY - restoredY;
+      const fitsAtPreviousPosition = initialFieldTop >= 0 && initialFieldTop + box.height <= innerHeight;
+      return fitsAtPreviousPosition ? Math.abs(scrollY - restoredY) < 16 : box.top >= 0 && box.bottom <= innerHeight;
+    }, initialY)).toBe(true);
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`${item.destination}$`));
     await page.goForward();

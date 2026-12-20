@@ -1,4 +1,4 @@
-import { linkedTheory } from "../exam/theory-links";
+import { editorialTheoryRoute, linkedTheory } from "../exam/theory-links";
 import type { AnswerRecord, Progress } from "../storage/progress";
 import type { CurriculumRegistry } from "./types";
 import type { Problem } from "../content/types";
@@ -18,6 +18,8 @@ export function remedyRouteFor(problemId: string, registry: CurriculumRegistry, 
   const current = snapshot.version && snapshot.version !== matched?.version ? undefined : matched;
   const crossTopic = current && stageId ? linkedTheory[problemId]?.[stageId] : undefined;
   if (crossTopic) return crossTopic;
+  const editorialRoute = current ? editorialTheoryRoute(problemId) : undefined;
+  if (editorialRoute) return editorialRoute;
   const bareSection = (id: string, lesson: string) => id.startsWith(`${lesson}/`) ? id.slice(lesson.length + 1) : id;
   const lessonId = current?.lessonId ?? snapshot.lessonId;
   const moduleId = registry.lessons.find(l => l.id === lessonId)?.moduleId;

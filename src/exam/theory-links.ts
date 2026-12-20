@@ -1,3 +1,4 @@
+import { editorialIndex } from "./course-program";
 import { readyT123StageLinks } from "./ready-t123-links";
 import { readyT456StageLinks } from "./ready-t456-links";
 const t1 = "learn/T1-01/";
@@ -11,6 +12,97 @@ const option = "learn/T6-03/T6-F-ABANDON";
 const fcfe = "learn/T3-04/fcfe";
 
 export const linkedTheory: Record<string, Record<string, string>> = {
+  "T2-EXT-07": { growth: "learn/T2-02/exam-ddm-inverse", dividend: "learn/T2-02/exam-ddm-inverse" },
+  "T4-EXT-03": { now: "learn/T4-04/exam-calendar-start", later: "learn/T4-04/exam-calendar-start" },
+  "T4-EXT-04": { profit: "learn/T4-05/exam-break-even", value: "learn/T4-05/exam-break-even" },
+  "T2-Q-YTM": { answer: "learn/T2-01/T2-F-BOND" },
+  "T3-Q01": { selection: "learn/T3-01/balance-and-cash" },
+  "T3-Q02": { selection: "learn/T3-04/indirect-cfo" },
+  "T3-Q03": { selection: "learn/T3-04/cash-categories" },
+  "T3-Q04": { selection: "learn/T3-03/derive-signs" },
+  "T3-Q10": {
+    financing: "learn/T3-04/equity-and-reconciliation",
+    "delta-nwc": "learn/T3-03/derive-signs",
+    cfo: "learn/T3-04/indirect-cfo",
+    fcff: "learn/T3-04/firm-cash",
+  },
+  "T3-Q11": Object.fromEntries(["roa-ebit", "roa-nopat", "roa-ni"].map(stage => [stage, "learn/T3-05/three-numerators"])),
+  "T3-Q12": Object.fromEntries(["assets", "roa-ni", "turnover"].map(stage => [stage, "learn/T3-05/ratio-contract"])),
+  "T3-Q14": { selection: "learn/T3-08/companies-consolidation" },
+  "T3-Q16": {
+    roe: "learn/T3-06/leverage-derivation",
+    icr: "learn/T3-06/coverage-elasticity",
+    dfl: "learn/T3-06/coverage-elasticity",
+  },
+  "T3-Q18": { selection: "learn/T3-06/boundaries" },
+  "T3-Q20": {
+    sales: "learn/T3-08/reconstruct",
+    ni: "learn/T3-08/reconstruct",
+    nopat: "learn/T3-01/income-ladder",
+    "roa-nopat": "learn/T3-05/three-numerators",
+  },
+  "T3-Q21": Object.fromEntries(["roe-1", "roe-2", "roa-ni-2"].map(stage => [stage, "learn/T3-08/diagnose-time"])),
+  "T3-Q26": {
+    roe: "learn/T3-06/leverage-derivation",
+    "growth-old": "learn/T3-09/retention-growth",
+    "growth-new": "learn/T3-09/retention-growth",
+    "dividend-next-old": "learn/T3-09/dividend-timing",
+    "dividend-next-new": "learn/T3-09/dividend-timing",
+    "equity-value-old": "learn/T3-09/policies-and-market-return",
+    "equity-value-new": "learn/T3-09/policies-and-market-return",
+  },
+  "T3-Q29": { selection: "learn/T3-08/diagnose-time" },
+  "T3-Q30": {
+    ...Object.fromEntries(["ni-1", "ni-2"].map(stage => [stage, "learn/T3-01/income-ladder"])),
+    ...Object.fromEntries(["roe-1", "roe-2", "roe-change"].map(stage => [stage, "learn/T3-08/diagnose-time"])),
+    ...Object.fromEntries(["ep-1", "ep-2", "ep-change"].map(stage => [stage, "learn/T3-06/value-creation"])),
+  },
+  "C3-Q01": {
+    ...Object.fromEntries(["materials", "produced", "cogs"].map(stage => [stage, "learn/T3-02/inventory-chain"])),
+    ebitda: "learn/T3-02/embedded-depreciation",
+    ni: "learn/T3-01/income-ladder",
+  },
+  "C3-Q03": { selection: "learn/T3-02/cost-classifications" },
+  "C3-Q06": { selection: "learn/T3-04/conditional-and-transfer" },
+  "C3-Q11": {
+    "plan-contribution": "learn/T3-10/contribution-costs",
+    "actual-ebit": "learn/T3-10/contribution-costs",
+    "volume-impact": "learn/T3-10/actual-mix",
+    "mix-impact": "learn/T3-10/actual-mix",
+  },
+  "C3-Q12": { selection: "learn/T3-10/contribution-costs" },
+  "C3-M01": { cash3: "learn/T3-11/sequence", equity3: "learn/T3-11/sequence", cfo2: "learn/T3-11/three-years" },
+  "C3-RF05": { selection: "learn/T3-05/comparability" },
+  "T4-A04": {
+    "incremental-cash": "learn/T4-01/T4-F-CF",
+    npv: "learn/T4-02/tail-and-payback",
+    irr: "learn/T4-03/T4-F-IRR",
+  },
+  "T5-Q-PPE": { answer: "learn/T5-01/T5-F-PPE" },
+  "T6-Q-TV-DEFERRED": { answer: dcf },
+  "T2-ED-S3": { selection: "learn/T2-03/s0" },
+  "T2-ED-M2": { selection: "learn/T2-01/s1" },
+  "T2-CP-02": { sigma: "learn/T2-03/s2" },
+  "T3-CP-01": { reasoning: "learn/T3-07/inventory-payables" },
+  "T2-CFX-M3": { selection: "learn/T2-01/exam-debt-expected" },
+  "T4-CFX-M5": { selection: "learn/T4-05/exam-scenario-risk" },
+  "T1-CP-02": { payment: "learn/T1-01/exam-dated-balance" },
+  "T2-CP-03": { reasoning: "learn/T2-01/exam-debt-expected" },
+  "T3-Q06": { "delta-fcff": "learn/T3-03/derive-signs" },
+  "T3-Q07": {
+    nopat: "learn/T3-04/firm-cash",
+    "delta-nwc": "learn/T3-03/derive-signs",
+    fcff: "learn/T3-04/firm-cash",
+  },
+  "T3-Q08": { ebit: "learn/T3-02/embedded-depreciation", ni: "learn/T3-01/income-ladder", nopat: "learn/T3-04/firm-cash" },
+  "C3-RF02": Object.fromEntries(["ni", "interest-after-tax", "nopat", "roc-gross", "roc-net"].map(stage => [stage, "learn/T3-05/capital-who"])),
+  "C3-RF03": {
+    purchases: "learn/T3-07/inventory-payables",
+    "current-ratio": "learn/T3-07/liquidity-decision",
+    ccc: "learn/T3-07/cash-cycle",
+    "delta-nwc": "learn/T3-07/nwc-cash-bridge",
+    cfo: "learn/T3-07/nwc-cash-bridge",
+  },
   ...readyT456StageLinks,
   ...readyT123StageLinks,
   "FINAL-READY-A2-V2": {
@@ -50,6 +142,11 @@ export const linkedTheory: Record<string, Record<string, string>> = {
   "FINAL-D06": { selection: dcf },
 };
 
+export function editorialTheoryRoute(problemId: string) {
+  const reference = editorialIndex.find(item => item.id === problemId)?.reference;
+  return reference ? `learn/${reference}` : undefined;
+}
+
 export const relatedFormulas: Record<string, { id: string; label: string }[]> = {
   "T2-02/s0": [{ id: "c3-shareholder-return", label: "Полная доходность акционера (TSR)" }],
   "T2-02/s1": [{ id: "gordon-next-dividend", label: "Однофазный Гордон: следующий дивиденд из прибыли и payout" }],
@@ -64,6 +161,7 @@ export const relatedFormulas: Record<string, { id: string; label: string }[]> = 
 };
 
 export const skillFormula: Record<string, string> = {
+  tsr: "c3-shareholder-return",
   rates: "T1-F-EAR", dates: "T1-F-PERPETUITY",
   bonds: "T2-F-BOND", credit: "T2-F-DEBT-RETURN", ddm: "T2-F-DDM", pvgo: "T2-F-PVGO",
   capm: "T2-F-CAPM", portfolio: "T2-F-PORTFOLIO",

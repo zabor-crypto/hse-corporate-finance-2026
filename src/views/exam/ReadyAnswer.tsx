@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Problem } from '../../content/types';
 import type { AnswerRecord, Draft, Progress } from '../../storage/progress';
 import { freeReviewIndices, toggleFreeReview } from '../../exam/ready-answer';
+import { freeTextReviewNotes } from '../../exam/free-text-review-notes';
 /** Shared by practice and exam; explanation, rubric and model are deliberately absent here. */
 export function FreeTextEditor({p,draft,onChange}:{p:Problem;draft:Draft;onChange:(d:Draft)=>void}) {
   return <div className="answer-stage"><label htmlFor={`${p.id}-free-answer`}>Ответ своими словами</label>
@@ -12,6 +13,7 @@ export function FreeTextEditor({p,draft,onChange}:{p:Problem;draft:Draft;onChang
 /** Render only for a submitted record, always using that record's historical rubric. */
 export function FreeTextFeedback({record,data,update,saveUpdate}:{record:AnswerRecord;data:Progress;update:(fn:(p:Progress)=>Progress)=>void;saveUpdate?:(fn:(p:Progress)=>Progress)=>Promise<void>}) {
   const p=record.problemSnapshot as Problem,checked=freeReviewIndices(record,data),rubric=p.reasoning;
+  const note = freeTextReviewNotes[`${record.problemId}@${record.version}`];
   const [saving,setSaving]=useState<'idle'|'writing'|'saved'|'error'|'unconfirmed'>('idle');
   const [saveError,setSaveError]=useState('');
   const generation=useRef(0),statusRecord=useRef(record.id);
@@ -40,6 +42,8 @@ export function FreeTextFeedback({record,data,update,saveUpdate}:{record:AnswerR
       <small>Дождитесь подтверждения записи перед перезагрузкой. При ошибке оставьте страницу открытой и экспортируйте прогресс.</small>
       {localSaving==='error'&&<><p role="alert">{saveError}</p><button type="button" onClick={()=>persist(x=>x)}>Повторить запись отметок</button></>}
       </>}
+    {note && <><h4>Типичная ошибка</h4><p>{note.mistake}</p></>}
+    {note?.alternative && <><h4>Другой способ объяснить</h4><p>{note.alternative}</p></>}
     {(p.commonErrors??[]).length>0&&<><h4>Что легко упустить</h4><ul>{(p.commonErrors??[]).map(e=><li key={e.code}>{e.message}</li>)}</ul></>}
     {(p.alternativeMethods??[]).length>0&&<><h4>Допустимые объяснения</h4><ul>{(p.alternativeMethods??[]).map((s,i)=><li key={i}>{s}</li>)}</ul></>}
   </section>;

@@ -22,8 +22,7 @@ for (const route of routes) {
   test(`${route.topic}: full lesson, formula, worked example, independent task and exact return`, async ({ page }, info) => {
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    await go(page, "home/FINAL");
-    await page.locator(`main a[href="#/review/${route.topic}"]`).click();
+    await go(page, `review/${route.topic}`);
     await page.getByRole("link", { name: "Открыть урок", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`learn/${route.lesson}(?:/reference-${route.lesson})?$`));
     if (route.topic === "T3") {

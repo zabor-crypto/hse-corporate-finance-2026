@@ -36,6 +36,7 @@ export interface LessonSection {
   title: string;
   paragraphs: string[];
   formulaIds?: string[];
+  explanationFormula?: string;
   businessScenario?: string;
   wrongAttempt?: { attempt: string; diagnosis: string; repair: string };
   deepDive?: string[];
@@ -101,8 +102,9 @@ export interface Problem {
   objective: string;
   inputs: { label: string; value: string | number; unit: string }[];
   assumptions: string[];
-  options?: { id: string; label: string }[];
+  options?: { id: string; label: string; explanation?: string; statementTrue?: boolean }[];
   correctOptionIds?: string[];
+  selectFalse?: boolean;
   stages: ProblemStage[];
   formulaIds: string[];
   lessonId: string;

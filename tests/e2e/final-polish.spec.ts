@@ -4,7 +4,7 @@ import { noPageOverflow, readProgress } from "./helpers";
 test("exam overview opens the short chapters and expands only the requested reference", async ({ page }) => {
   await page.goto("./#/home/FINAL");
   const prep = page.getByRole("navigation", { name: "Маршрут подготовки" });
-  await expect(prep.getByRole("link", { name: "Пройти диагностику" })).toBeVisible();
+  await expect(prep.getByRole("link", { name: "Найти слабые темы" })).toBeVisible();
   await expect(prep.getByRole("link", { name: "Пробник A" })).toHaveAttribute("href", "#/exam/FINAL/variant-a");
   await expect(prep.getByRole("link", { name: "Пробник B" })).toHaveAttribute("href", "#/exam/FINAL/variant-b");
   await expect(page.locator('.sidebar a[href="#/review/FINAL"]')).toHaveText(/Учебник/);

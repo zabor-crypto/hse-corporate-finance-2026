@@ -42,18 +42,21 @@ export function Link({
   className = "",
   onClick,
   continuesReference = false,
+  courseNext = false,
 }: {
   to: string;
   children: ReactNode;
   className?: string;
   onClick?: () => void;
   continuesReference?: boolean;
+  courseNext?: boolean;
 }) {
   return (
     <a
       className={className}
       href={href(to)}
       data-continues-reference={continuesReference || undefined}
+      data-course-next={courseNext || undefined}
       onClick={() => {
         flushPendingDrafts("navigation");
         onClick?.();
@@ -176,7 +179,6 @@ export function Sources({ refs }: { refs: SourceRef[] }) {
             </span>
           ),
         )}
-        .
       </p>
       {privateSources && (
         <small>Материалы преподавателя — частные PDF; они не размещаются. Номера — страницы PDF.</small>

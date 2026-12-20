@@ -29,7 +29,10 @@ test("compact route, wrong unit, reference return, unseen transfer and legacy st
   await expect(page.getByRole("heading", { name: "Подготовка к экзамену 28 декабря" })).toBeVisible();
   const topics = page.locator("main a[href^='#/review/T']");
   await expect(topics).toHaveCount(6);
-  await page.locator("main a[href='#/review/T1']").click();
+  // The direct link exercises the legacy quick route. A course tile starts the sequenced program.
+  await expect(topics.first()).toHaveAttribute("href", "#/review/T1");
+  await go(page, "review/T1");
+  expect((await readProgress(page))?.learningPath).toBeUndefined();
   await page.getByRole("link", { name: "Начать самостоятельную задачу" }).click();
   const answer = page.locator('[id="T1-Q-EAR-answer"]');
   await answer.fill("19,56");
@@ -51,8 +54,15 @@ test("compact route, wrong unit, reference return, unseen transfer and legacy st
   await page.getByRole("button", { name: "К заданию · продолжить с черновиком" }).click();
   await expect(answer).toHaveValue("19,56");
   await page.getByRole("button", { name: /Проверить ответ/ }).click();
-  await page.getByRole("link", { name: "Новая задача на этот механизм" }).click();
-  await expect(page).toHaveURL(/practice\/T1-Q-EAR-SAVINGS$/);
+  const transfer = page.getByRole("link", { name: "Новая задача на этот механизм" });
+  await expect(transfer).toHaveAttribute("href", "#/practice/T1-CFX-S2");
+  await expect(page.locator('main a[href="#/practice/T1-Q-EAR-SAVINGS"]')).toHaveCount(0);
+  await transfer.click();
+  await expect(page).toHaveURL(/practice\/T1-CFX-S2$/);
+  await page.locator('.option input[value="a"]').check();
+  await page.getByRole("button", { name: /Проверить ответ/ }).click();
+  await expect(page.locator(".feedback")).toContainText("100%");
+  await go(page, "practice/T1-Q-EAR-SAVINGS");
   await page.locator('[id="T1-Q-EAR-SAVINGS-answer"]').fill("0,15");
   await page.getByLabel(/^Единица ответа:/).selectOption("percentage-point");
   await page.getByRole("button", { name: /Проверить ответ/ }).click();

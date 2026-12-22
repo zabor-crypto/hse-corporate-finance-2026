@@ -1,5 +1,9 @@
+import { dividendPaymentVersions, isPriorDividendWording } from "../exam/dividend-payment-wording";
+import { getLessonFlow, getTopicFlow, isCourseCheckPractice, practiceScopeFor, practiceVariantSeries, resolvePracticeFlow } from "../exam/lesson-flow";
+import { practiceRoute, type PracticeContext } from "../pedagogy/practice-route";
+import { LessonContinuation } from "../components/LessonContinuation";
 import { MixedPractice } from "./ExamStudy";
-import { gradeReadyAnswer, isFreeTextProblem } from "../exam/ready-answer";
+import { gradeReadyAnswer, hasReadyResponse, isFreeTextProblem, readyAnswerComplete } from "../exam/ready-answer";
 import { FreeTextEditor, FreeTextFeedback } from "./exam/ReadyAnswer";
 import { remedyRouteFor } from "../curriculum/errors";
 import { assignmentsFor, coverageFor, isExamReserve } from "../exam/coverage";
@@ -29,6 +33,7 @@ export function Practice({
   courseNext,
   coursePosition,
   afterA = false,
+  context = "lesson",
 }: {
   id?: string;
   catalog?:boolean;
@@ -42,6 +47,7 @@ export function Practice({
   courseNext?: { route: string; label: string } | null;
   coursePosition?: { number: number; total: number };
   afterA?: boolean;
+  context?: PracticeContext;
 }) {
   const pack=getActivePack();
   const problems=publishedProblemContent().filter(problem => !isExamReserve(problem.id));
@@ -55,10 +61,16 @@ export function Practice({
     </section>;
   }
   const p=problems.find(p=>p.id===id);
-  if(p)return <PracticeQuestion key={p.id} p={p} {...{data, update, support, initialMode, returnScroll, returnField, saveUpdate, courseNext, coursePosition, afterA}}/>;
+  if (p) return <>
+    {isCourseCheckPractice(p.id) && <p className="notice" role="note">
+      Задание входит в проверку {pack.id}. После просмотра в проверке оно будет отмечено знакомым.
+    </p>}
+    <PracticeQuestion key={p.id} p={p} {...{data, update, support, initialMode, returnScroll, returnField, saveUpdate, courseNext, coursePosition, afterA, context, problems}}/>
+  </>;
+  const trainingProblems = problems.filter(problem => !isCourseCheckPractice(problem.id));
   if(!catalog)return <>
     <div className="eyebrow">САМОСТОЯТЕЛЬНАЯ ПРАКТИКА · {pack.id}</div><h1>Выберите один следующий шаг.</h1>
-    <section className="panel"><h2>Применить механизм к новой ситуации</h2><p>Начните без подсказки формулы. После ответа вы получите разбор; обращение к помощи будет отмечено отдельно.</p><Link className="button" to={`practice/${pack.config.defaultPracticeId}`}>Начать самостоятельную задачу <ArrowRight size={18}/></Link></section>
+    <section className="panel"><h2>Применить механизм к новой ситуации</h2><p>Начните без подсказки формулы. После ответа вы получите разбор; обращение к помощи будет отмечено отдельно.</p><Link className="button" to={`practice/${getTopicFlow(pack.id)?.practiceIds[0] ?? pack.config.defaultPracticeId}`}>Начать самостоятельную задачу <ArrowRight size={18}/></Link></section>
     <section className="panel"><h2>Проверить решения вместе</h2><p>В тренировочном варианте объяснения открываются после завершения.</p><Link to={`exam/${pack.id}`}>Выбрать тренировочный вариант</Link></section>
     <p><Link to={`catalog/${pack.id}`}>Полный каталог заданий</Link> · <Link to={`learn/${pack.config.primaryLessonId}`}>Вернуться к объяснению</Link></p>
   </>;
@@ -67,7 +79,7 @@ export function Practice({
       <>
         <div className="eyebrow">
           ПРАКТИКУМ /{" "}
-          {problems.filter((p) => p.transfer?.seed === undefined).length}{" "}
+          {trainingProblems.filter((p) => p.transfer?.seed === undefined).length}{" "}
           ОСНОВНЫХ ЗАДАНИЙ
         </div>
         <div className="page-heading compact">
@@ -85,12 +97,12 @@ export function Practice({
           </p>
           {[
             ...new Set(
-              problems.flatMap((p) =>
+              trainingProblems.flatMap((p) =>
                 p.transfer?.seed !== undefined ? [p.transfer.familyId] : [],
               ),
             ),
           ].map((f) => {
-            const candidates = problems.filter(
+            const candidates = trainingProblems.filter(
               (p) =>
                 p.transfer?.familyId === f && p.transfer.seed !== undefined,
             );
@@ -145,7 +157,7 @@ export function Practice({
     );
   return null;
 }
-function PracticeQuestion({p,data,update,support,initialMode,returnScroll,returnField,saveUpdate,courseNext,coursePosition,afterA}: {
+function PracticeQuestion({p,data,update,support,initialMode,returnScroll,returnField,saveUpdate,courseNext,coursePosition,afterA,context,problems}: {
   p: Problem;
   data: Progress;
   update: (fn: (p: Progress) => Progress) => void;
@@ -157,6 +169,8 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
   courseNext?: { route: string; label: string } | null;
   coursePosition?: { number: number; total: number };
   afterA: boolean;
+  context: PracticeContext;
+  problems: Problem[];
 }) {
   useEffect(() => {
     if (returnScroll === undefined) return;
@@ -184,9 +198,20 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
   const [mode,setMode]=useState<Mode>(initialMode);
   const [attempt,setAttempt]=useState<AnswerRecord|null>(null);
   const [message,setMessage]=useState("");
+  const [retrying, setRetrying] = useState(false);
+  const submitted = useRef(false);
   useEffect(()=>{setAttempt(null);setMessage("");},[p.id,mode]);
   useEffect(()=>{const k=`${p.id}@${p.version}`;update(x=>{const old=x.exposures?.[k];if(old?.modes.includes(mode)&&(mode!=="study"||old.assistanceUsed))return x;return {...x,exposures:{...x.exposures,[k]:{firstSeenAt:old?.firstSeenAt??new Date().toISOString(),assistanceUsed:!!old?.assistanceUsed||mode==="study",modes:[...new Set([...(old?.modes??[]),mode])]}}};});},[p.id,mode,update]);
   const key = draftKey(mode, p.id, p.version);
+  useEffect(() => {
+    const oldVersion = dividendPaymentVersions.originalVersion;
+    if (!isPriorDividendWording(p, oldVersion)) return;
+    const oldKey = draftKey(mode, p.id, oldVersion);
+    update(state => {
+      const oldDraft = state.drafts[oldKey];
+      return oldDraft && !state.drafts[key] ? { ...state, drafts: { ...state.drafts, [key]: oldDraft } } : state;
+    });
+  }, [p, mode, key, update]);
   const editor=useEditableDraft({key,saved:data.drafts[key],commit:(k,d)=>update(x=>({...x,drafts:{...x.drafts,[k]:d}}))});
   const draft=editor.draft;
   const sameDraft = (answer: AnswerRecord) => {
@@ -199,17 +224,38 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
     .filter(answer => answer.mode === mode && answer.problemId === p.id && answer.version === p.version &&
       (!afterA || (afterExam && Date.parse(answer.timestamp) >= Date.parse(afterExam))) && sameDraft(answer))
     .sort((a, b) => compareAnswerTime(b, a))[0];
-  const feedback = attempt ?? savedAttempt;
+  const feedback = attempt ?? (retrying ? undefined : savedAttempt);
+  const local = !courseNext && !isCourseCheckPractice(p.id) && (context === "lesson" || context === "full" || context === "topic");
+  const owningLesson = local ? practiceScopeFor(p.id) : undefined;
+  const scope = owningLesson && (context === "topic" ? getLessonFlow(owningLesson)?.topic : owningLesson);
+  const flow = scope ? resolvePracticeFlow({ scope, data, problems, currentId: p.id }) : undefined;
+  const position = flow?.position ?? 0;
+  const forward = flow?.nextId && flow.practiceIds.indexOf(flow.nextId) >= position ? flow.nextId : undefined;
+  const [seriesDeferred, setSeriesDeferred] = useState(false);
+  const series = practiceVariantSeries(p.id);
+  const deferredIds = series && flow ? flow.remainingIds.filter(id =>
+    flow.practiceIds.indexOf(id) >= position - 1 && practiceVariantSeries(id) === series) : [];
+  const nextOutsideSeries = seriesDeferred && context === "topic" ? flow?.remainingIds.find(id =>
+    flow.practiceIds.indexOf(id) >= position && practiceVariantSeries(id) !== series) : undefined;
+  const nextLabel = forward && getProblemLabel(problems.find(problem => problem.id === forward) ?? {id: forward, title: forward});
+  const partial = feedback && hasReadyResponse(p, feedback.userResponse, mode) && !readyAnswerComplete(p, feedback.userResponse, mode);
   const failedStage = feedback?.stageResults.find(result => !result.correct)?.id;
   const reference = remedyRouteFor(p.id, pack.registry, p, failedStage ?? firstStage) ?? theory;
   const written = isFreeTextProblem(p);
   const afterHelp = !!feedback && Boolean(draft.assistanceUsed || feedback.assessmentContext?.assistanceUsed);
-  const next = !courseNext && feedback && (written || feedback.score === 1) ? nextPractice(practiceIndex, data, {
-    fromId: p.id, afterHelp,
-    topic: afterHelp ? coverageFor(p.id)[0]?.topicId : undefined,
-  }) : null;
-  const questionRoute = (view: Mode) => `practice/${p.id}${afterA ? "/after-a" : ""}${view === "study" ? (afterA ? "-study" : "/study") : ""}`;
+  const diagnosticDdm = context === "diagnostic" && p.id === "T2-Q-GORDON" &&
+    data.answers.some(answer => answer.problemId === "FINAL-D02" && answer.mode === "exam");
+  const next = !diagnosticDdm && !courseNext && (context === "mixed" || context === "diagnostic") && feedback && (written || feedback.score === 1)
+    ? nextPractice(practiceIndex, data, {
+        fromId: p.id,
+        afterHelp,
+        diagnostic: context === "diagnostic",
+        topic: (context === "diagnostic" || afterHelp) ? coverageFor(p.id)[0]?.topicId : undefined,
+      })
+    : null;
+  const questionRoute = (view: Mode) => practiceRoute(p.id, context, view === "study");
   const change = (d: Draft) => {
+    submitted.current = false;
     setAttempt(null);
     editor.change(d);
   };
@@ -242,6 +288,9 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
     location.hash = `#/${questionRoute(chosen)}`;
   };
   const submit = (response: Draft) => {
+    if (submitted.current) return;
+    submitted.current = true;
+    setRetrying(false);
     const record = gradeReadyAnswer(p, response, mode, attemptContext(p, response, mode, data, seenAtEntry));
     setAttempt(record);
     setMessage("");
@@ -259,7 +308,7 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
         <ArrowLeft size={16} /> Все задания
       </Link>
       <div className="eyebrow">
-        {p.topicId} · {coursePosition ? `Задача ${coursePosition.number} из ${coursePosition.total}` :
+        {flow ? `Задание ${flow.position} из ${flow.practiceIds.length} · ${scope}` : p.topicId} · {coursePosition ? `Задача ${coursePosition.number} из ${coursePosition.total}` :
           `${p.difficulty} · версия ${p.version} · ${seenAtEntry ? "Уже открывалось" : "Новая постановка"}`}
       </div>
       <div className="page-heading compact">
@@ -294,10 +343,7 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
             onSubmit={(e) => {
               e.preventDefault();
               const draft=editor.flush("grade");
-              if (
-                !draft.selected.length &&
-                !Object.values(draft.values).some((x) => x.trim())
-              ) {
+              if (!hasReadyResponse(p, draft, mode)) {
                 setMessage("Сначала введите ответ или выберите вариант.");
                 return;
               }
@@ -321,11 +367,14 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
             )}
             <Workpad draft={draft} onChange={change} />
             {message && <p role="alert">{message}</p>}
-            {(!courseNext || !feedback) && <button className="button" type="submit">
+            {(!feedback || (!flow && !courseNext)) && <button className="button" type="submit">
               Проверить ответ <ArrowRight size={17} />
             </button>}
-            {written && !feedback && !draft.values.reasoning?.trim() &&
-              <button className="text-link" type="button" onClick={() => submit(editor.flush("grade"))}>Пропустить и сверить образец</button>}
+            {flow && feedback && <button className="text-button" type="button" onClick={() => {
+              submitted.current = false;
+              setAttempt(null);
+              setRetrying(true);
+            }}>Попробовать ещё раз</button>}
           </form>
           {mode === "study" &&
             p.stages.map((s) => (
@@ -334,6 +383,7 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
                 <p>{s.hint}</p>
               </details>
             ))}
+          {partial && <p role="status">Ответ отправлен частично. Оставшиеся поля можно заполнить при повторной попытке.</p>}
           {feedback && isFreeTextProblem(p) && <FreeTextFeedback record={feedback} data={data} update={update} saveUpdate={saveUpdate}/>}
           {feedback && !isFreeTextProblem(p) &&
             <Feedback
@@ -343,14 +393,39 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
               update={update}
               returnField={lastField.current}
               returnRoute={questionRoute(mode)}
-              showTransfer={!courseNext}
+              showTransfer={!courseNext && (!flow || context === "lesson")}
             />
           }
           {courseNext ? <p><Link className={feedback ? "button" : "text-link"} to={courseNext.route} courseNext>
             {feedback ? courseNext.label : afterA ? "К пробнику B без отработки" : "Перейти дальше без ответа"}
-          </Link></p> : next && <p><Link className="button outline" to={`practice/${next.id}`}>
-            {next.reason === "repeat" ? "Перейти к повтору" : "Продолжить практику"}
-          </Link></p>}
+          </Link></p> : forward && flow && !seriesDeferred ? <p>
+            <Link className={feedback ? "button" : "text-link"} to={practiceRoute(forward, context)}>
+              {feedback ? `Следующее задание · ${nextLabel}` : `Пропустить · ${nextLabel}`}
+            </Link>
+          </p> : next && <p>
+            <Link className="button outline" to={practiceRoute(next.id, context)}>
+              {context === "diagnostic" && isCourseCheckPractice(next.id)
+                ? "Продолжить практику · задание также входит в проверку темы"
+                : next.reason === "repeat" ? "Перейти к повтору" : "Продолжить практику"}
+            </Link>
+          </p>}
+          {afterA && <p><Link to="exam/FINAL/variant-a">К результату варианта A</Link></p>}
+          {diagnosticDdm && feedback?.score === 1 && <div className="row">
+            <Link className="button" to={practiceRoute("T2-EXT-07", "diagnostic")}>Продолжить практику · рост, заложенный в цене</Link>
+            <Link to={practiceRoute("T2-CFX-N1", "diagnostic")}>Задание с другой датой дивиденда · входит в проверку темы</Link>
+          </div>}
+          {context === "lesson" && !courseNext && afterHelp && feedback && p.id === "T4-CFX-N5" && <p>
+            <Link to={practiceRoute("T4-CFX-O2")}>Дополнительное объяснение · инфляция и номинальный поток</Link>
+          </p>}
+          {owningLesson && deferredIds.length > 0 && <>
+            <p><button className="text-link" type="button" aria-expanded={seriesDeferred}
+              onClick={() => setSeriesDeferred(value => !value)}>
+              {seriesDeferred ? "Отменить пропуск серии" : "Отложить оставшиеся варианты серии"}
+            </button></p>
+            {seriesDeferred && <LessonContinuation id={owningLesson} data={data} full={context === "full"}
+              topicPractice={context === "topic"} afterPractice deferredIds={deferredIds} nextPracticeId={nextOutsideSeries}
+              onResumeDeferred={() => setSeriesDeferred(false)}/>}
+          </>}
           <Sources refs={p.sourceRefs} />
         </article>
         <aside className="support-card">
@@ -388,6 +463,8 @@ function PracticeQuestion({p,data,update,support,initialMode,returnScroll,return
           </small>
         </aside>
       </div>
+      {flow && !forward && owningLesson && !(seriesDeferred && deferredIds.length) && <LessonContinuation id={owningLesson} data={data}
+        full={context === "full"} topicPractice={context === "topic"} afterPractice/>}
     </>
   );
 }

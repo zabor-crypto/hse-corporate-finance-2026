@@ -3,7 +3,7 @@ import {unitPolicy} from "../../src/engine/grading/units";
 import {test,expect} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {readFileSync} from "node:fs";
-import {readProgress,exportProgress,importProgress} from "./helpers";
+import {readProgress,exportProgress,importProgress,openLessonPractice} from "./helpers";
 const advancedKeys=JSON.parse(readFileSync(new URL("../fixtures/t4-advanced-independent.json",import.meta.url),"utf8")) as {values:{problemId:string;stageId:string;expected:string}[]};
 
 const go=async(page:import('@playwright/test').Page,route:string)=>{await page.goto(`./#/${route}`);await expect(page.locator('main h1').first()).toBeVisible();};
@@ -11,7 +11,7 @@ test("lesson → wrong decision → targeted help → new task → author mock �
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await go(page,'home/T4');await expect(page.locator('.hero-card')).toContainText('Инвестиционная оценка');
  await go(page,'learn/T4-02');await expect(page.locator('h1')).toContainText('Что проект стоит сегодня');
- await page.locator('a[href="#/practice/T4-A04"]').first().click();
+ await openLessonPractice(page,"T4-A04");
  await page.locator('[id="T4-A04-npv"]').fill('0');await page.getByLabel(/^Единица ответа:/).first().selectOption('million-rub');
  await page.getByRole('button',{name:'Проверить ответ',exact:false}).click();await expect(page.locator('.feedback')).toContainText('0%');
  await page.locator('.feedback a[href*="learn/"]').first().click();await expect(page.locator('main h1')).toContainText('Что проект стоит сегодня');

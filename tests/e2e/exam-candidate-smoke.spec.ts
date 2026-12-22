@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { openLessonPractice } from "./helpers";
 
 test("all four new modules teach, grade and assemble a topic practice paper", async ({ page }) => {
   const scenarios = [
@@ -13,9 +14,7 @@ test("all four new modules teach, grade and assemble a topic practice paper", as
   for (const [moduleId, task, answer, unit] of scenarios) {
     const problemId = `${moduleId}-Q-${task}`;
     await page.goto(`./#/learn/${moduleId}-01`);
-    const taskLink = page.locator(`a[href="#/practice/${problemId}"]`).first();
-    await expect(taskLink).toBeVisible();
-    await taskLink.click();
+    await openLessonPractice(page, problemId);
     const answerField = page.locator(`[id="${problemId}-answer"]`);
     await answerField.fill("0");
     const unitField = page.getByLabel(/^Единица ответа:/).first();
@@ -31,7 +30,7 @@ test("all four new modules teach, grade and assemble a topic practice paper", as
   await page.goto("./#/exam/FINAL");
   const previous = page.getByText("Прежние варианты и дополнительные тренировки", { exact: true });
   await previous.click();
-  await page.getByRole("button", { name: "Собрать FINAL-FINALS-REHEARSAL" }).click();
+  await page.getByRole("button", { name: "Собрать FINAL-FINALS-REHEARSAL", exact: true }).click();
   await expect(page.getByText(/через два/).first()).toBeVisible();
   expect(errors).toEqual([]);
 });

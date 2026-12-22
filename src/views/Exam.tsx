@@ -1,5 +1,10 @@
+import { priorDividendWording } from "../exam/dividend-payment-wording";
+import { assessmentFreshness, fixedAssessmentOverlap, fixedAssessmentProblems } from "../exam/assessment-freshness";
+import { allCourseLessonsComplete, getTopicFlow, isCourseCheckPractice, nextLessonFlow } from "../exam/lesson-flow";
+import { practiceRoute } from "../pedagogy/practice-route";
 import { afterStudyStep, courseCheckCount, courseCheckExposures, courseCheckQuestions } from "../exam/course-path";
 import { courseCheckSummary, examSessionRecords, firstExamMistake, hasReadyResponse, isFreeTextProblem, isFreeTextRecord, readyAnswerComplete, gradeReadyAnswer, readyObjectiveSummary } from '../exam/ready-answer';
+import { afterARiskChoice } from "../exam/after-a-remedy";
 import { FreeTextEditor, FreeTextFeedback } from './exam/ReadyAnswer';
 import { remedyRouteFor } from "../curriculum/errors";
 import { coverageFor, examSkills } from "../exam/coverage";
@@ -20,12 +25,14 @@ import { useEditableDraft, flushPendingDrafts } from "../storage/useEditableDraf
 import { journalExamPosition, journalReturnContext } from "../storage/draftJournal";
 
 const diagnosticId = "FINAL-DIAGNOSTIC";
-const integratedId = "FINAL-FINALS-REHEARSAL";
-const variantIds = { a: "FINAL-READY-A-V2", b: "FINAL-READY-B" } as const;
+const integratedId = "FINAL-FINALS-REHEARSAL-V2";
+const integratedIds = new Set(["FINAL-FINALS-REHEARSAL", integratedId]);
+const variantIds = { a: "FINAL-READY-A-V3", b: "FINAL-READY-B" } as const;
+const variantAIds = new Set(["FINAL-READY-A", "FINAL-READY-A-V2", variantIds.a]);
 const practiceByAStage: Record<string, Record<string, readonly string[]>> = {
-  "FINAL-READY-A1": { balance0: ["T1-CP-02"], payment: ["T1-CP-02", "T1-ED-O1"], balance1: ["T1-ED-O1"] },
-  "FINAL-READY-A2-V2": { "max-default": ["T2-Q-READY-CREDIT"], ytm: ["T2-CP-01", "T2-Q-READY-CREDIT"] },
-  "FINAL-READY-A3": { growth: ["T2-EXT-07"], dividend: ["T2-Q-GORDON", "T2-ED-O2"], tsr: ["T2-ED-N3"] },
+  "FINAL-READY-A1": { payment: ["T1-CP-02"] },
+  "FINAL-READY-A2-V2": { ytm: ["T2-Q-READY-CREDIT", "T2-CP-01"] },
+  "FINAL-READY-A3": { growth: ["T2-EXT-07"], dividend: ["T2-EXT-07", "T2-ED-O2"], tsr: ["T2-ED-N3"] },
   "FINAL-READY-A4": { ebit: ["T3-Q08"], nopat: ["T3-Q08", "C3-RF01"], "delta-nwc": ["T3-Q06", "C3-RF03"], fcff: ["T3-Q07", "C3-Q04", "T3-Q10"] },
   "FINAL-READY-A6": { npv: ["T4-L2-02", "T4-CFX-N1"] },
   "FINAL-READY-A7": { beta: ["T5-ED-N2", "T5-Q-BETA"], wacc: ["T5-CP-01", "T5-CFX-N3"] },
@@ -37,8 +44,8 @@ function examRoute(session: ExamSession) {
   if (session.courseCheck) return `exam/${module}/course-check`;
   const paperId = session.paper?.blueprint.id;
   if (paperId === diagnosticId) return "exam/FINAL/diagnostic";
-  if (paperId === integratedId) return "exam/FINAL/comprehensive";
-  if (paperId === variantIds.a) return "exam/FINAL/variant-a";
+  if (paperId && integratedIds.has(paperId)) return "exam/FINAL/comprehensive";
+  if (paperId && variantAIds.has(paperId)) return "exam/FINAL/variant-a";
   if (paperId === variantIds.b) return "exam/FINAL/variant-b";
   return `exam/${module}`;
 }
@@ -75,11 +82,17 @@ export function Exam({
   preferredVariant,
   diagnostic = false,
   courseCheck = false,
+  fullCourse = false,
+  shortCourse = false,
+  returnScroll,
   comprehensive = false,
 }: {
   data: Progress;
   diagnostic?: boolean;
   courseCheck?: boolean;
+  fullCourse?: boolean;
+  shortCourse?: boolean;
+  returnScroll?: number;
   comprehensive?: boolean;
   preferredVariant?: "a" | "b";
   saveUpdate?: (fn: (p: Progress) => Progress) => Promise<void>;
@@ -112,15 +125,24 @@ export function Exam({
   const [fallbackBlueprintId, setFallbackBlueprintId] = useState<string | null>(null);
   const isFinal = pack.id === "FINAL";
   const isCourseCheck = session?.courseCheck === true;
-  const courseNext = afterStudyStep(`exam/${pack.id}/course-check`);
+  const nextLesson = nextLessonFlow(getTopicFlow(pack.id)?.lessons.at(-1)?.id ?? "");
+  const courseNext = nextLesson ? shortCourse ? afterStudyStep(`exam/${pack.id}/course-check`) :
+    { route: `learn/${nextLesson.id}${fullCourse ? "/full" : ""}`, label: `Начать ${nextLesson.id} · ${nextLesson.title}` } :
+    allCourseLessonsComplete(data, fullCourse) ? { route: "exam/FINAL/comprehensive", label: "К комплексной проверке" } :
+    { route: "review/FINAL", label: "Продолжить с оглавления" };
   const requestedPaper = isFinal ? diagnostic ? diagnosticId : comprehensive ? integratedId :
     preferredVariant ? variantIds[preferredVariant] : undefined : undefined;
   const requestedRoute = courseCheck ? `exam/${pack.id}/course-check` :
     requestedPaper ? `exam/FINAL/${diagnostic ? "diagnostic" : comprehensive ? "comprehensive" : `variant-${preferredVariant}`}` : undefined;
-  const returnRoute = requestedRoute ?? `exam/${pack.id}`;
+  const returnRoute = (requestedRoute ?? `exam/${pack.id}`) + (courseCheck && fullCourse ? "/full" : "");
+  useEffect(() => {
+    if (returnScroll === undefined) return;
+    const frame = requestAnimationFrame(() => window.scrollTo(0, returnScroll));
+    return () => cancelAnimationFrame(frame);
+  }, [returnScroll]);
   const publishedBlueprints = curriculumRegistry.blueprints.filter(b => b.reviewStatus === "PUBLISHED"
     && pack.config.blueprintIds.includes(b.id) && (!isFinal || (b.id === diagnosticId) === diagnostic));
-  const variantLabels: Record<string, "A" | "B"> = { "FINAL-READY-A-V2": "A", "FINAL-READY-B": "B" };
+  const variantLabels: Record<string, "A" | "B"> = { [variantIds.a]: "A", [variantIds.b]: "B" };
   const readyIds = new Set(Object.keys(variantLabels));
   const isReadyExam = isFinal && publishedBlueprints.some(b => readyIds.has(b.id));
   const primaryBlueprints = isReadyExam ? publishedBlueprints.filter(b=>readyIds.has(b.id)) : publishedBlueprints;
@@ -140,7 +162,10 @@ export function Exam({
   const expired = remaining === 0;
   const ids = session?.problemIds ?? sampleExamIds;
   const bank = ids
-    .map((id) => problems.find((p) => p.id === id))
+    .map(id => {
+      const problem = problems.find(candidate => candidate.id === id);
+      return problem && (priorDividendWording(problem, session?.versions[id]) ?? problem);
+    })
     .filter((p): p is Problem => !!p);
   const incompatible =
     !!session &&
@@ -205,6 +230,7 @@ export function Exam({
         versions: Object.fromEntries(delivered.map(p => [p.id, p.version])),
         seenProblemIds: [...new Set([
           ...unseenHistory(x, curriculumRegistry).seenKeys,
+          ...assessmentFreshness(delivered, x, problems).seenKeys,
           ...(topicCheck ? courseCheckExposures(delivered, x) : []),
         ])],
         startedAt: new Date().toISOString(),
@@ -217,11 +243,14 @@ export function Exam({
   };
   const startBlueprint = (blueprint: ExamBlueprint, allowSeen = false) => {
     try {
+      const profile = getCurrent?.() ?? data;
+      const previousExposure = unseenHistory(profile, curriculumRegistry);
+      const seenKeys = assessmentFreshness(problems, profile).seenKeys;
       const paper = assemblePaper(
         curriculumRegistry,
         { ...blueprint, ...(allowSeen ? { unseenPolicy: "prefer" as const } : unseenOnly ? { unseenPolicy: "require" as const } : isFinal ? { unseenPolicy: "prefer" as const } : {}) },
         parseExamSeed(seed),
-        unseenHistory(getCurrent?.() ?? data, curriculumRegistry),
+        { ...previousExposure, seenKeys: [...new Set([...previousExposure.seenKeys, ...seenKeys])] },
         new Date().toISOString(),
       );
       if (allowSeen) setUnseenOnly(false);
@@ -285,28 +314,45 @@ export function Exam({
         };
       });
     };
-    const known = new Set(unseenHistory(data, curriculumRegistry).seenKeys);
-    const repeated = !!blueprint && blueprint.slots.some(slot => slot.problemIds?.some(id =>
-      problems.some(p => p.id === id && known.has(`${id}@${p.version}`))));
+    const checkIds = courseCheck ? new Set<string>(courseCheckQuestions(pack.id, problems)) : null;
+    const delivered = checkIds ? problems.filter(problem => checkIds.has(problem.id))
+      : blueprint ? fixedAssessmentProblems(blueprint, problems) : undefined;
+    const freshness = delivered && !diagnostic ? assessmentFreshness(delivered, data, problems) : undefined;
+    const repeated = Boolean(freshness && (freshness.familiar || freshness.uncertain));
+    const startLabel = repeated ? `${label} с возможными повторами` : label;
+    const alternative = preferredVariant === "a" ? "b" : preferredVariant === "b" ? "a" : undefined;
+    const alternateForm = alternative && publishedBlueprints.find(form => form.id === variantIds[alternative]);
+    const alternateProblems = alternateForm && fixedAssessmentProblems(alternateForm, problems);
+    const alternateFreshness = alternateProblems ? assessmentFreshness(alternateProblems, data, problems) : undefined;
     return <section className="panel">
       <h1>{courseCheck ? "Проверка по теме" : comprehensive ? "Комплексная проверка" : blueprint?.title ?? "Работа недоступна"}</h1>
       {count !== undefined && <p>Заданий: {count}. Разбор откроется после отправки.</p>}
       {conflicts && <p>Есть незавершённая работа. При переходе её состав и черновики сохранятся в архиве.</p>}
-      {repeated && <p>Некоторые условия этого набора уже встречались.</p>}
+      {freshness && <p>По истории профиля · не встречались {freshness.unseen}, знакомые {freshness.familiar}
+        {freshness.uncertain ? `, новизна не подтверждена у ${freshness.uncertain}` : ""}.</p>}
+      {repeated && alternative && alternateFreshness?.unseen === alternateFreshness?.total && alternateFreshness &&
+        <p><Link to={`exam/FINAL/variant-${alternative}`}>Открыть другой пробник без знакомых условий</Link></p>}
       {previous && <button className="button" onClick={resume}>
         {conflicts ? "Сохранить текущую и открыть" : "Открыть"} {previous.session.finishedAt ? "сохранённый результат" : "сохранённую работу"}
       </button>}
       {(courseCheck || blueprint) && <button className={previous ? "button outline" : "button"} onClick={() => {
         if (courseCheck) startCourseCheck();
-        else if (blueprint) startBlueprint(blueprint, true);
-      }}>{conflicts ? `Сохранить текущую и ${diagnostic ? "начать диагностику" : label[0].toLowerCase() + label.slice(1)}` : label}</button>}
+        else if (blueprint) startBlueprint(blueprint, repeated || diagnostic || !freshness);
+      }}>{conflicts ? `Сохранить текущую и ${diagnostic ? "начать диагностику" : startLabel[0].toLowerCase() + startLabel.slice(1)}` : startLabel}</button>}
       <p>{conflicts && savedRoute && savedRoute !== requestedRoute &&
         <Link to={savedRoute}>Вернуться к незавершённой работе</Link>}</p>
       {error && <p role="alert">{error}</p>}
     </section>;
   }
+  const listFreshness = (blueprint: ExamBlueprint) => {
+    const selected = fixedAssessmentProblems(blueprint, problems);
+    return selected && assessmentFreshness(selected, data, problems);
+  };
+  const currentFormA = publishedBlueprints.find(form => form.id === variantIds.a);
+  const originalFormA = publishedBlueprints.find(form => form.id === "FINAL-READY-A");
+  const originalOverlap = originalFormA && currentFormA ? fixedAssessmentOverlap(originalFormA, currentFormA) : undefined;
   if (!session) return <>
-    <div className="eyebrow">САМОСТОЯТЕЛЬНАЯ ПРОВЕРКА · {pack.id}</div><h1>{isFinal ? diagnostic ? "Короткая диагностика" : "Выберите пробный экзамен" : "Соберите всё вместе."}</h1>
+    <div className="eyebrow">САМОСТОЯТЕЛЬНАЯ ПРОВЕРКА · {pack.id}</div><h1>{isFinal ? diagnostic ? "Короткая диагностика" : "Выберите пробный экзамен" : "Тренировочные работы"}</h1>
     <section className="exam-intro"><h2>{pack.config.nearestAssessment.title}</h2>
       <p>{isFinal ? "Авторская тренировка, формат экзамена уточняется. Ответы и объяснения откроются после сдачи." : "Авторская тренировка, не официальный формат контрольной. Ответы и объяснения откроются после завершения."}</p>
       {isFinal && !diagnostic && <p>Репетиция с A4: возьмите три учебных листа отдельно. Когда понадобится формула, отметьте в черновике номер найденного листа и время поиска. После сдачи сравните запись с номером листа в разборе.</p>}
@@ -322,8 +368,13 @@ export function Exam({
         <label className="exam-checkbox"><input type="checkbox" tabIndex={0} checked={useAuthorTimer} onChange={e => setUseAuthorTimer(e.target.checked)} /><span>Включить авторский таймер · по желанию</span></label>
         <p className="exam-settings-note">По умолчанию ограничения времени нет. Таймер — авторский ориентир, официальный темп неизвестен. Он не закрывает ввод и после перезагрузки выключается.</p>
       </div>
-      {primaryBlueprints.map(b => <div className="panel exam-variant" key={b.id} id={variantLabels[b.id] && `variant-${variantLabels[b.id].toLowerCase()}`}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>{variantLabels[b.id] ? `Начать вариант ${variantLabels[b.id]}` : `Собрать ${b.id}`}</button></div>)}
-      {secondaryBlueprints.length>0 && <details><summary>Прежние варианты и дополнительные тренировки</summary>{isFinal && <p>Прежний A пересекается с актуальным A по восьми заданиям. Для свежей репетиции начните с актуальных A и B.</p>}      {secondaryBlueprints.map(b => <div className="panel" key={b.id}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>Собрать {b.id}</button></div>)}</details>}
+      {primaryBlueprints.map(b => {
+        const freshness = listFreshness(b);
+        return <div className="panel exam-variant" key={b.id} id={variantLabels[b.id] && `variant-${variantLabels[b.id].toLowerCase()}`}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>{variantLabels[b.id] ? `Начать вариант ${variantLabels[b.id]}` : `Собрать ${b.id}`}</button>
+          {!!freshness && <p>Не встречались в профиле {freshness.unseen} из {freshness.total} · знакомые {freshness.familiar}{freshness.uncertain ? ` · новизна не подтверждена у ${freshness.uncertain}` : ""}.</p>}
+        </div>;
+      })}
+      {secondaryBlueprints.length>0 && <details><summary>Прежние варианты и дополнительные тренировки</summary>{originalOverlap && <p>Первый вариант A и текущий совпадают по {originalOverlap.length} заданиям.</p>}      {secondaryBlueprints.map(b => <div className="panel" key={b.id}><h3>{b.title}</h3><p>{b.slots.length} заданий · без ограничения времени · разбор после отправки</p>{fixedExamComposition(b) && <p className="exam-fixed-composition">Состав фиксирован: смена номера не даст новых заданий. Вариант может включать уже решённые задачи.</p>}{useAuthorTimer && <p>Авторский ориентир: {b.minutes} минут, без блокировки ответа.</p>}<button className="button" onClick={() => startBlueprint(b)}>Собрать {b.id}</button></div>)}</details>}
       {error && <p role="alert">{error}</p>}
       {fallbackBlueprint && <button className="button outline" onClick={() => startBlueprint(fallbackBlueprint, true)}>Разрешить знакомые и собрать {fallbackBlueprint.id}</button>}
     </section>
@@ -348,16 +399,35 @@ export function Exam({
   const objective = readyObjectiveSummary(records);
   if (session.finishedAt) {
     const summary = isCourseCheck ? courseCheckSummary(session, bank, records) : null;
+    const saveResultReference = (problemId: string, targetRoute: string) => {
+      const returnContext = { route: returnRoute, problemId, targetRoute, scrollY: window.scrollY };
+      update(state => {
+        journalReturnContext(returnContext, state.returnContext ?? null);
+        return { ...state, returnContext };
+      });
+    };
     const mistake = firstExamMistake(records);
-    const isVariantA = session.paper?.blueprint.id === variantIds.a;
+    const isVariantA = !!session.paper && variantAIds.has(session.paper.blueprint.id);
     const incompleteA = isVariantA && (incompatible || bank.some(problem =>
       !readyAnswerComplete(problem, records.find(record => record.problemId === problem.id)?.userResponse)));
+    const riskChoice = isVariantA && mistake ? afterARiskChoice(mistake.record) : null;
+    const showChoiceSolution = riskChoice?.kind === "options";
+    const choiceSolution = () => {
+      const details = document.getElementById(`exam-answer-${mistake?.record.id}`)
+        ?.querySelector<HTMLDetailsElement>("details.solution-explanation");
+      if (!details) return;
+      details.open = true;
+      details.querySelector("summary")?.focus({ preventScroll: true });
+      details.scrollIntoView({ block: "start" });
+    };
     let afterA: string | undefined;
     let repeatAfterA = false;
-    if (isVariantA && mistake) {
+    if (riskChoice?.kind === "theory") {
+      afterA = riskChoice.route;
+    } else if (isVariantA && mistake && !showChoiceSolution) {
       const { record, stage } = mistake;
       const practice = (practiceByAStage[record.problemId]?.[stage.id] ?? []).filter(id =>
-        !id.startsWith("FINAL-") && practiceIndex.some(entry => entry.id === id && !entry.courseCheck &&
+        !id.startsWith("FINAL-") && !isCourseCheckPractice(id) && practiceIndex.some(entry => entry.id === id && !entry.courseCheck &&
           entry.skills.some(skill => skill.role !== "reserve")));
       const seen = new Set([
         ...data.answers.map(answer => answer.problemId),
@@ -409,7 +479,7 @@ export function Exam({
             const skill = examSkills.find(item => item.id === step?.skill.id);
             return step ? <p>
               {records.every(record => record.score === 1) ? "Понятия распознаны. Проверьте применение на задаче. " : ""}
-              <Link to={`practice/${step.id}`}>{skill?.title ?? "Открыть задачу"}</Link>
+              <Link to={practiceRoute(step.id, "diagnostic")}>{skill?.title ?? "Открыть задачу"}</Link>
               {step.reason === "repeat" ? " · повтор" : ""}
             </p> : null;
           })()}
@@ -418,10 +488,13 @@ export function Exam({
         {isVariantA && <section aria-label="Дальше после варианта A">
           {incompleteA && <p>В варианте A остались пропуски или незаполненные поля. Они учтены в результате.</p>}
           {afterA && mistake && <p>
-            {(mistake.record.problemSnapshot as Problem).title}.
+            {riskChoice?.kind === "theory" ? riskChoice.skill :
+              (mistake.record.problemSnapshot as Problem).stages.find(stage => stage.id === mistake.stage.id)?.label ??
+                (mistake.record.problemSnapshot as Problem).title}.
             {" "}<Link className="button" to={afterA} onClick={afterA.startsWith("learn/") ? () => {
+              const scrollY = window.scrollY;
               update(state => {
-                const returnContext = { route: returnRoute, problemId: mistake.record.problemId, targetRoute: afterA };
+                const returnContext = { route: returnRoute, problemId: mistake.record.problemId, targetRoute: afterA, scrollY };
                 journalReturnContext(returnContext, state.returnContext ?? null);
                 return { ...state, returnContext };
               });
@@ -430,23 +503,33 @@ export function Exam({
             </Link>
             {repeatAfterA && " · Повтор знакомого условия"}
           </p>}
-          <p><Link className={afterA ? "button outline" : "button"} to="exam/FINAL/variant-b">Перейти к варианту B</Link></p>
+          {showChoiceSolution && <p><button type="button" className="button" onClick={choiceSolution}>Разобрать все утверждения</button></p>}
+          <p><Link className={afterA || showChoiceSolution ? "button outline" : "button"} to="exam/FINAL/variant-b">Перейти к варианту B</Link></p>
         </section>}
         {error && <p role="alert">{error}</p>}
         <div className="panel">
           {records.map((r) => {
             const skills = coverageFor(r.problemId);
             const sheets = [...new Set(skills.map(skill => skill.sheet))];
-            return <div key={r.id}>
+            const savedProblem = r.problemSnapshot as Problem;
+            const writtenReference = isFreeTextRecord(r) && savedProblem.lessonId &&
+              (remedyRouteFor(r.problemId, curriculumRegistry, savedProblem, "reasoning") ?? `learn/${savedProblem.lessonId}`);
+            const choice = isVariantA ? afterARiskChoice(r) : null;
+            return <div key={r.id} id={choice ? `exam-answer-${r.id}` : undefined}>
               <h2>{(r.problemSnapshot as Problem).title}</h2>
-              {sheets.map(sheet => <p key={sheet}><Link to={`sheets/FINAL/sheet-${sheet}`}>
+              {sheets.map(sheet => <p key={sheet}><Link to={`sheets/FINAL/sheet-${sheet}`}
+                onClick={() => saveResultReference(r.problemId, `sheets/FINAL/sheet-${sheet}`)}>
                 Лист A4 №{sheet} · {skills.filter(skill => skill.sheet === sheet).map(skill => skill.title).join(" · ")}
               </Link></p>)}
               {r.problemId === "FINAL-READY-A9" && <p>При самопроверке сравнение двух NPV на общей дате с альтернативой отказа эквивалентно расчёту приростного NPV между теми же проектами.</p>}
               {r.problemId === "FINAL-READY-B5" && <p>В FCFF учитывают требования всех поставщиков капитала: кредиторов и собственников, включая привилегированных акционеров при их наличии.</p>}
-              {isFreeTextRecord(r) && (r.problemSnapshot as Problem).lessonId && <p><Link to={remedyRouteFor(r.problemId,curriculumRegistry,r.problemSnapshot as Problem,"reasoning") ?? `learn/${(r.problemSnapshot as Problem).lessonId}`}>Разобрать механизм в учебнике</Link></p>}
+              {writtenReference && <p><Link to={writtenReference} onClick={() => saveResultReference(r.problemId, writtenReference)}>
+                Разобрать механизм в учебнике
+              </Link></p>}
               {isFreeTextRecord(r) ? <FreeTextFeedback record={r} data={data} update={update} saveUpdate={saveUpdate}/> : <Feedback
                 returnRoute={returnRoute}
+                diagnosticRoute={choice?.kind === "theory" ? choice.route : choice ? null : undefined}
+                showTransfer={!isVariantA}
                 showQuestionPoints={isCourseCheck}
                 p={session.choiceOrder?.[r.problemId] && r.problemId === "C3-T01"
                   ? { ...(r.problemSnapshot as Problem), solution: [

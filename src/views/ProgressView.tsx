@@ -1,3 +1,5 @@
+import { FreeTextFeedback } from "./exam/ReadyAnswer";
+import { validProblemSnapshot } from "../storage/progress";
 import { isFreeTextRecord, freeReviewIndices } from "../exam/ready-answer";
 import { transferEvidence, reasoningStatus } from "../storage/progress";
 import { ErrorLog } from "../components/ErrorLog";
@@ -299,6 +301,7 @@ export function ProgressView({
                   {isFreeTextRecord(a) ? `Свободный ответ · отмечено критериев: ${freeReviewIndices(a, data).length}` : pct(a.score)} ·{" "}
                   {new Date(a.timestamp).toLocaleString("ru-RU")}
                 </span>
+                <HistorySolution record={a} data={data} update={update} />
                 <HistoryJSON record={a} />
               </div>
             ))}
@@ -362,4 +365,20 @@ function HistoryJSON({ record }: { record: AnswerRecord }) {
       )}
     </details>
   );
+}
+
+function HistorySolution({ record, data, update }: {
+  record: AnswerRecord;
+  data: Progress;
+  update: (fn: (p: Progress) => Progress) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!validProblemSnapshot(record.problemSnapshot)) return null;
+  const problem = record.problemSnapshot as Problem;
+  if (problem.id !== record.problemId || problem.version !== record.version) return null;
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Разбор сохранённой попытки</summary>
+    {open && (isFreeTextRecord(record) ? <FreeTextFeedback record={record} data={data} update={update}/> :
+      <Feedback p={problem} result={record} data={data} showTransfer={false}/>)}
+  </details>;
 }

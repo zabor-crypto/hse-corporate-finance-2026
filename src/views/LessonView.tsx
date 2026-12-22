@@ -4,14 +4,14 @@ import { readyT123Sections } from "../exam/ready-t123-theory";
 import { readyT456Sections } from "../exam/ready-t456-theory";
 import { investmentSupplements } from "../content/textbook/investment-supplements";
 import { MathFormula } from "../components/Math";
-import { getProblemLabel } from "../pedagogy/problem-labels";
+import { LessonContinuation } from "../components/LessonContinuation";
 import { CourseLessonBrief, TeachingLesson } from "../components/TeachingLesson";
 import {LessonSections} from "../components/LessonSections";
 import { WorkedExample } from "../components/StepByStep";
 import { useEffect } from "react";
 import { ArrowRight, Check, Clock3 } from "lucide-react";
 import type { Progress } from "../storage/progress";
-import { Link, Sources, publishedLessonContent, publishedProblemContent } from "../components/Common";
+import { Link, Sources, publishedLessonContent } from "../components/Common";
 import { getActivePack } from "../runtime";
 import { Curriculum } from "./Curriculum";
 export function LessonView({
@@ -20,19 +20,18 @@ export function LessonView({
   data,
   update,
   course = false,
+  full = false,
 }: {
   id: string;
   anchor?: string;
   data: Progress;
   update: (fn: (p: Progress) => Progress) => void;
   course?: boolean;
+  full?: boolean;
 }) {
   const pack=getActivePack();
   const enhancements=pack.config.lessonEnhancements?.[id];
-  const problems=pack.content.problems;
-  const path=pack.config.learningPaths?.[id];
   const sourceLesson = publishedLessonContent().find((l) => l.id === id);
-  const availableProblems = publishedProblemContent();
   const l = sourceLesson ? enrichCourseLesson(sourceLesson) : undefined;
   const teaching=pack.config.teachingPaths?.[id];
   useEffect(() => {
@@ -72,8 +71,11 @@ export function LessonView({
             {!course && supplement.id === "exam-scenario-risk" && <Link to="practice/T4-READY-RISK">Проверить решение при лимите на риск</Link>}
           </section>
   );
-  if(teaching)return <TeachingLesson key={l.id} lesson={l} path={teaching} anchor={anchor} data={data} update={update} course={course}/>;
-  const compact = course && !anchor;
+  if (teaching) return <>
+    <TeachingLesson key={l.id} lesson={l} path={teaching} anchor={anchor} data={data} update={update} course={course || full}/>
+    {!course && <LessonContinuation id={l.id} data={data} full={full}/>}
+  </>;
+  const compact = (course || full) && !anchor;
   const firstTopic = l.id === "T1-01";
   const fundingIntro = l.id === "T5-01";
   const introductorySection = isProjectModel ? extraModelSections[0] : primarySections[0];
@@ -143,22 +145,6 @@ export function LessonView({
               истории.
             </p>
           )}
-          {!course && <div className="panel">
-            <h2>Самостоятельная практика</h2>
-            <p>
-              Начните с одного задания без подсказок. После ответа можно открыть разбор и проверить ход решения.
-            </p>
-            {(path?.practiceIds ?? l.practiceIds ?? [])
-              .filter((pid) => availableProblems.some((p) => p.id === pid))
-              .map((pid) => (
-                <p key={pid}>
-                  <Link to={`practice/${pid}`}>
-                    {getProblemLabel(problems.find((p) => p.id === pid) ?? {id: pid, title: pid})}
-                  </Link>
-                </p>
-              ))}
-          </div>}
-          {!course && path?.nextLessonId && <p><Link className="button" to={`learn/${path.nextLessonId}`}>Следующий механизм →</Link></p>}
           <div className="row">
             <button
               className={course ? "text-button" : "button"}
@@ -182,12 +168,6 @@ export function LessonView({
                 </>
               )}
             </button>
-            {!course && <Link
-              to={`practice/${(path?.practiceIds ?? l.practiceIds ?? []).find(pid=>availableProblems.some(p=>p.id===pid)) ?? availableProblems.find((p) => p.lessonId === l.id)?.id ?? ""}`}
-              className="button outline"
-            >
-              Закрепить в практике <ArrowRight size={17} />
-            </Link>}
           </div>
         </article>
         <aside className="toc">
@@ -244,5 +224,6 @@ export function LessonView({
         {fullLesson}
       </details>
     </> : fullLesson}
+    {!course && <LessonContinuation id={l.id} data={data} full={full}/>}
   </>;
 }

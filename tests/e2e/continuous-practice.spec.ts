@@ -12,11 +12,11 @@ test("a dividend timing error selects the same problem in all three entry points
   }
   await page.getByRole("button", { name: "Завершить и проверить" }).click();
   const diagnosis = page.locator("section").filter({ has: page.getByRole("heading", { name: "Что потренировать" }) });
-  await expect(diagnosis.locator('a[href="#/practice/T2-Q-GORDON"]')).toBeVisible();
+  await expect(diagnosis.locator('a[href="#/practice/T2-Q-GORDON/diagnostic"]')).toBeVisible();
   await page.goto(["#", "home", "FINAL", "weak"].join("/"));
-  await expect(page.locator('section[aria-labelledby="weak"] a[href="#/practice/T2-Q-GORDON"]')).toBeVisible();
+  await expect(page.locator('section[aria-labelledby="weak"] a[href="#/practice/T2-Q-GORDON/mixed"]')).toBeVisible();
   await page.goto("#/practice/FINAL");
-  await expect(page.getByRole("link", { name: "Открыть задачу", exact: true })).toHaveAttribute("href", "#/practice/T2-Q-GORDON");
+  await expect(page.getByRole("link", { name: "Открыть задачу", exact: true })).toHaveAttribute("href", "#/practice/T2-Q-GORDON/mixed");
 });
 
 test("an older imported answer keeps the newer correct attempt and retains both records", async ({ page }) => {
@@ -65,7 +65,7 @@ test("FCFF error survives help, reload and return before a fresh transfer", asyn
   await page.getByRole("button", { name: /Проверить ответ/ }).click();
   await expect(page.locator(".feedback")).toContainText("100%");
   await expect(page.locator(".feedback")).toContainText("использовалась помощь");
-  await page.getByRole("link", { name: "Продолжить практику" }).click();
+  await page.getByRole("link", { name: /^Следующее задание/ }).click();
   await expect(page).toHaveURL(/#\/practice\/C3-Q04$/);
 });
 

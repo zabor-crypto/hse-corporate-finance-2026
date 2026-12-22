@@ -3,6 +3,7 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import { lessons, formulas, problems, sampleExamIds } from "../../src/content";
+import type { Problem } from "../../src/content/types";
 import { curriculumRegistry, assemblePaper } from "../../src/curriculum";
 import { c3Blueprints } from "../../src/curriculum/blueprints";
 import { blankProgress, type Progress } from "../../src/storage/progress";
@@ -10,9 +11,9 @@ import {
   fillAnswer,
   referenceUnit,
   readProgress,
-  openLegacyReference,
   waitForLoadedHeading,
 } from "./helpers";
+const touchTest = test.extend({ isMobile: true, hasTouch: true });
 const KEY = "cflos.progress.v1";
 const packageVersion = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
@@ -101,41 +102,56 @@ async function importData(page: Page, data: unknown, url = base) {
 async function submit(page: Page, score: number) {
   await page
     .getByRole("button", { name: "Проверить ответ", exact: true })
-    .click();
+    .tap();
   await expect
     .poll(async () => (await read(page)).answers.at(-1)?.score)
     .toBe(score);
 }
 
-for (const width of widths)
-  test(`complete T3 reference ${width}: actual route crawler, 11 lessons, 51 formulas, AA`, async ({
+const referenceEntryPaths = [
+  "home/T3",
+  "curriculum",
+  "practice",
+  "exam",
+  "progress",
+  "ratios",
+  "formulas",
+  ...lessons.map((lesson) => "learn/" + lesson.id),
+];
+
+async function openReferenceViewport(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 1000 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, base + "#/home/T3");
+  await expect(page.locator(".topbar strong")).toHaveText("T3");
+}
+
+async function openReferenceWithTouch(page: Page) {
+  const reference = page.locator("details.lesson-reference");
+  const summary = reference.locator(":scope > summary");
+  await expect(summary).toBeVisible();
+  if (await reference.getAttribute("open") === null) await summary.tap();
+  await expect(reference).toHaveAttribute("open", "");
+  await expect(reference.locator('nav[aria-label="Разделы полного справочника"]')).toBeVisible();
+}
+
+function localLinks(page: Page) {
+  return page.locator('a[href^="#/"]').evaluateAll((links) =>
+    links.map((link) => link.getAttribute("href")!),
+  );
+}
+
+for (const width of widths) {
+  touchTest(`T3 reference ${width}: 11 lessons, 51 formulas, anchors and accessibility`, async ({
     page,
   }, info) => {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await open(page, base + "#/home/T3");
-    await expect(page.locator(".topbar strong")).toHaveText("T3");
+    await openReferenceViewport(page, width);
     await expect(page.locator(".local-badge")).toContainText(packageVersion);
-    const seen = new Set<string>();
-    const initial = [
-      "home/T3",
-      "curriculum",
-      "practice",
-      "exam",
-      "progress",
-      "ratios",
-      "formulas",
-      ...lessons.map((l) => "learn/" + l.id),
-    ];
-    const crawled: string[] = [];
-    for (const path of initial) {
+    for (const path of referenceEntryPaths) {
       await route(page, path);
       await fits(page);
-      for (const href of await page
-        .locator('a[href^="#/"]')
-        .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("href")!))) {
+      for (const href of await localLinks(page)) {
         expect(targetExists(href), path + "→" + href).toBe(true);
-        seen.add(href);
       }
       await expect(page.locator('.sources a[href$=".pdf"]')).toHaveCount(0);
       for (const text of await page.locator(".sources").allTextContents())
@@ -158,28 +174,28 @@ for (const width of widths)
           const primaryLinks = (
             desktopVisible ? desktopToc : mobileToc
           ).locator('a[href*="/path-"]');
-          if (!desktopVisible) await mobileToc.locator("summary").click();
+          if (!desktopVisible) await mobileToc.locator("summary").tap();
           const lastPrimary = primaryLinks.last();
           const primaryHref = await lastPrimary.getAttribute("href");
-          await lastPrimary.click();
+          await lastPrimary.tap();
           await expect(
             page.locator(`[id="${primaryHref!.split("/").at(-1)}"]`),
           ).toBeInViewport();
-          await openLegacyReference(page);
+          await openReferenceWithTouch(page);
           await page
             .locator('nav[aria-label="Разделы полного справочника"]')
             .locator(`a[href="#/learn/${lesson.id}/${lastSection.id}"]`)
-            .click();
+            .tap();
           await expect(
             page.locator("details.lesson-reference"),
           ).toHaveAttribute("open", "");
         } else if (desktopVisible) {
-          await desktopToc.locator(`a[href="#${lastSection.id}"]`).click();
+          await desktopToc.locator(`a[href="#${lastSection.id}"]`).tap();
         } else {
-          await mobileToc.locator("summary").click();
+          await mobileToc.locator("summary").tap();
           await mobileToc
             .locator(`a[href="#/learn/${lesson.id}/${lastSection.id}"]`)
-            .click();
+            .tap();
           await expect(page).toHaveURL(
             new RegExp("#/learn/" + lesson.id + "/" + lastSection.id + "$"),
           );
@@ -217,12 +233,12 @@ for (const width of widths)
               exact: true,
             }),
           });
-          await coverage.locator("summary").click();
+          await coverage.locator("summary").tap();
           await expect(coverage.locator("p")).toContainText(note);
           await expect(coverage.locator("p")).not.toContainText(
             "не реализован",
           );
-          await coverage.locator("summary").click();
+          await coverage.locator("summary").tap();
         }
       }
       if (path === "formulas") {
@@ -286,14 +302,6 @@ for (const width of widths)
         await fits(page);
       }
     }
-    // Every published direct route is actually visited at every supported width/engine.
-    for (const p of problems) seen.add("#/practice/" + p.id);
-    for (const f of formulas) seen.add("#/formulas/" + f.id);
-    for (const href of seen) {
-      await route(page, href.slice(2));
-      await fits(page);
-      crawled.push(href);
-    }
     await route(page, "home/T3");
     await page.locator(".skip").focus();
     await page.keyboard.press("Enter");
@@ -304,7 +312,7 @@ for (const width of widths)
       ),
     ).toBe(true);
     if (width <= 600) {
-      await page.getByRole("button", { name: /Открыть меню/ }).click();
+      await page.getByRole("button", { name: /Открыть меню/ }).tap();
       await expect(
         page.getByRole("button", { name: /Закрыть меню/ }),
       ).toHaveAttribute("aria-expanded", "true");
@@ -312,7 +320,7 @@ for (const width of widths)
     await page
       .getByRole("navigation")
       .getByRole("link", { name: "Мой прогресс", exact: true })
-      .click();
+      .tap();
     await expect(page.locator("main h1")).toHaveText(
       "Каждая ошибка — следующий шаг.",
     );
@@ -329,6 +337,26 @@ for (const width of widths)
           })),
       );
     expect(touch).toEqual([]);
+  });
+
+  test(`T3 reference ${width}: visit every published route`, async ({ page }, info) => {
+    await openReferenceViewport(page, width);
+    const seen = new Set<string>();
+    for (const path of referenceEntryPaths) {
+      await page.goto("#/" + path);
+      await assertCourseTarget(page, path);
+      for (const href of await localLinks(page)) seen.add(href);
+    }
+
+    for (const problem of problems) seen.add("#/practice/" + problem.id);
+    for (const formula of formulas) seen.add("#/formulas/" + formula.id);
+    const crawled: string[] = [];
+    for (const href of seen) {
+      await page.goto(href);
+      await assertCourseTarget(page, href);
+      await fits(page);
+      crawled.push(href);
+    }
     await info.attach("actual-crawler", {
       body: JSON.stringify({
         width,
@@ -342,7 +370,9 @@ for (const width of widths)
     });
   });
 
-test("T3-01 ratio map stays in view when the cash diagram loads after the click", async ({ page }) => {
+}
+
+touchTest("T3-01 ratio map stays in view when the cash diagram loads after the click", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 1000 });
   const lesson = base + "#/learn/T3-01";
   const map = lesson + "/ratios-map";
@@ -360,9 +390,9 @@ test("T3-01 ratio map stays in view when the cash diagram loads after the click"
   try {
     await open(page, lesson);
     const diagramRequested = page.waitForRequest("**/assets/CausalDiagram-*.js");
-    await openLegacyReference(page);
+    await openReferenceWithTouch(page);
     await diagramRequested;
-    await reference.locator('nav a[href="#/learn/T3-01/ratios-map"]').click();
+    await reference.locator('nav a[href="#/learn/T3-01/ratios-map"]').tap();
     await expect(page).toHaveURL(map);
     await expect(reference).toHaveAttribute("open", "");
     await expect(diagram).toHaveCount(0);
@@ -385,7 +415,21 @@ test("T3-01 ratio map stays in view when the cash diagram loads after the click"
   await expect(mapHeading).toBeInViewport();
 });
 
-test("wrong attempt → targeted theory → saved question; negative, tolerance, unit, exact set and zero", async ({
+async function fillTouchAnswer(page: Page, problem: Problem) {
+  for (const id of problem.correctOptionIds ?? []) {
+    const option = problem.options?.find((item) => item.id === id);
+    if (!option) throw new Error(`Unknown option ${problem.id}/${id}`);
+    const control = page.getByRole(problem.type === "single" ? "radio" : "checkbox", {
+      name: option.label,
+      exact: true,
+    });
+    if (!await control.isChecked()) await control.tap();
+    await expect(control).toBeChecked();
+  }
+  await fillAnswer(page, problem, { selected: [] });
+}
+
+touchTest("wrong attempt → targeted theory → saved question; negative, tolerance, unit, exact set and zero", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
@@ -405,11 +449,11 @@ test("wrong attempt → targeted theory → saved question; negative, tolerance,
       name: "Вернуться к экономической логике",
       exact: true,
     })
-    .click();
+    .tap();
   expect(page.url()).toContain("#/learn/" + p.lessonId + "/");
   await page
     .getByRole("button", { name: "К заданию · продолжить с черновиком" })
-    .click();
+    .tap();
   await expect(page.locator(`[id="${p.id}-${s.id}"]`)).toHaveValue(
     String(Math.abs(s.expected)),
   );
@@ -426,21 +470,23 @@ test("wrong attempt → targeted theory → saved question; negative, tolerance,
   const extra = multi.options!.find(
     (o) => !multi.correctOptionIds!.includes(o.id),
   )!;
-  await fillAnswer(page, multi);
-  await page.getByRole("checkbox", { name: extra.label, exact: true }).check();
+  await fillTouchAnswer(page, multi);
+  const extraChoice = page.getByRole("checkbox", { name: extra.label, exact: true });
+  await expect(extraChoice).not.toBeChecked();
+  await extraChoice.tap();
+  await expect(extraChoice).toBeChecked();
   await submit(page, 0);
-  await page
-    .getByRole("checkbox", { name: extra.label, exact: true })
-    .uncheck();
+  await extraChoice.tap();
+  await expect(extraChoice).not.toBeChecked();
   await submit(page, 1);
   const zero = problems.find((p) => p.id === "T3-V-RET-2")!;
   await route(page, "practice/" + zero.id);
-  await fillAnswer(page, zero);
+  await fillTouchAnswer(page, zero);
   await submit(page, 1);
   expect((await read(page)).answers.at(-1)!.userResponse.values.ep).toBe("0");
 });
 
-test("published untimed paper, no method leaks, archive and old/new cross-origin restore", async ({
+touchTest("published untimed paper, no method leaks, archive and old/new cross-origin restore", async ({
   page,
   browser,
 }, info) => {
@@ -452,7 +498,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
   await page.getByLabel("Номер набора (seed)").fill("17");
   await page
     .getByRole("button", { name: "Собрать C3-SHORT-A", exact: true })
-    .click();
+    .tap();
   await expect(page.locator(".question-title")).toHaveText("Задание 1");
   const paper = (await read(page)).exam!.paper!;
   expect(paper.blueprint.id).toBe(template.id);
@@ -461,7 +507,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
   for (let i = 0; i < paper.problemIds.length; i++) {
     await page
       .getByRole("button", { name: "Вопрос " + (i + 1), exact: true })
-      .click();
+      .tap();
     await expect(page.locator(".question-title")).toHaveText(
       "Задание " + (i + 1),
     );
@@ -473,8 +519,8 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
       p.independent?.stageIds.length ?? p.stages.length,
     );
   }
-  await page.getByRole("button", { name: "Вопрос 1", exact: true }).click();
-  await fillAnswer(
+  await page.getByRole("button", { name: "Вопрос 1", exact: true }).tap();
+  await fillTouchAnswer(
     page,
     problems.find((p) => p.id === paper.problemIds[0])!,
   );
@@ -492,7 +538,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
   ).toBe(true);
   await page
     .getByRole("button", { name: "Завершить и проверить", exact: true })
-    .click();
+    .tap();
   await expect(page.locator("main h1")).toContainText(
     "Числа и выбор вариантов:",
   );
@@ -501,7 +547,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
   ).toHaveCount(0);
   await page
     .getByRole("button", { name: "Выбрать новый вариант", exact: true })
-    .click();
+    .tap();
   expect(
     (await read(page)).archives.some((a: any) => a.session?.paper?.seed === 17),
   ).toBe(true);
@@ -521,7 +567,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
     .fill("QA: сначала сопоставить даты.");
   await entry
     .getByRole("button", { name: "Сохранить мою отметку", exact: true })
-    .click();
+    .tap();
   expect((await read(page)).errorReviews?.at(-1)?.category).toBe("timing");
   const baseline = JSON.parse(
     readFileSync(
@@ -534,7 +580,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
   for (const record of baseline.answers)
     expect(before.answers.find((a) => a.id === record.id)).toEqual(record);
   const downloadEvent = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Экспорт JSON", exact: true }).click();
+  await page.getByRole("button", { name: "Экспорт JSON", exact: true }).tap();
   const download = await downloadEvent;
   const file = info.outputPath("synthetic-old-new-paper.json");
   await download.saveAs(file);
@@ -579,7 +625,7 @@ test("published untimed paper, no method leaks, archive and old/new cross-origin
   }
 });
 
-test("withdrawn active task recovers to current paper with original session retained", async ({
+touchTest("withdrawn active task recovers to current paper with original session retained", async ({
   page,
 }) => {
   await open(page);
@@ -595,7 +641,7 @@ test("withdrawn active task recovers to current paper with original session reta
   await expect(page.locator("main h1")).toHaveText("Задания обновились");
   await page
     .getByRole("button", { name: "Начать новую версию", exact: true })
-    .click();
+    .tap();
   const next = await read(page);
   expect(next.exam?.problemIds).toEqual(sampleExamIds);
   expect(next.archives.some((a: any) => a.session?.id === "QA-WITHDRAWN")).toBe(
@@ -605,7 +651,7 @@ test("withdrawn active task recovers to current paper with original session reta
   await expect(page.locator(".question-title")).toHaveText("Задание 1");
 });
 
-test("all published blueprints assemble in UI and retain exact passports", async ({
+touchTest("all published blueprints assemble in UI and retain exact passports", async ({
   page,
 }) => {
   await open(page);
@@ -614,10 +660,18 @@ test("all published blueprints assemble in UI and retain exact passports", async
     await page.getByLabel("Номер набора (seed)").fill("123");
     await page
       .getByRole("button", { name: "Собрать " + template.id, exact: true })
-      .click();
+      .tap();
     await expect(page.locator(".question-title")).toHaveText("Задание 1");
     const active = (await read(page)).exam!;
-    expect(active.paper!.blueprint).toEqual(template);
+    // The original template is an historical fixture; only these two version fields changed.
+    const expectedPassport = template.id === "C3-THEORY-40" ? {
+      ...template,
+      version: "1.1.0",
+      eligiblePool: template.eligiblePool?.map(item => item.problemId === "C3-T02"
+        ? { ...item, version: "1.1.0" }
+        : item),
+    } : template;
+    expect(active.paper!.blueprint).toEqual(expectedPassport);
     expect(active.paper!.seed).toBe(123);
     expect(active.problemIds).toHaveLength(template.slots.length);
     expect(new Set(active.paper!.familyIds).size).toBe(template.slots.length);
@@ -633,20 +687,20 @@ test("all published blueprints assemble in UI and retain exact passports", async
       );
     await page
       .getByRole("button", { name: "Завершить и проверить", exact: true })
-      .click();
+      .tap();
     await expect(page.locator("main h1")).toContainText(
       "Числа и выбор вариантов:",
     );
     await page
       .getByRole("button", { name: "Выбрать новый вариант", exact: true })
-      .click();
+      .tap();
     const next = await read(page);
     expect(next.exam).toBeNull();
     expect((next.archives.at(-1) as any).session.paper).toEqual(active.paper);
   }
 });
 
-test("C3-R01 final outputs preserve after-tax scale and partial scores", async ({
+touchTest("C3-R01 final outputs preserve after-tax scale and partial scores", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
@@ -654,7 +708,7 @@ test("C3-R01 final outputs preserve after-tax scale and partial scores", async (
   const p = problems.find((p) => p.id === "C3-R01")!;
   await route(page, "practice/" + p.id);
   await expect(page.locator('[id="C3-R01-ni"]')).toHaveCount(0);
-  await fillAnswer(page, p);
+  await fillTouchAnswer(page, p);
   await submit(page, 1);
   const first = (await read(page)).answers.at(-1)!;
   expect(new Set(first.assessedStageIds)).toEqual(

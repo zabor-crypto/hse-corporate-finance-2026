@@ -27,13 +27,16 @@ test("compact route, wrong unit, reference return, unseen transfer and legacy st
   await importProgress(page, saved);
   await go(page, "home/FINAL");
   await expect(page.getByRole("heading", { name: "Подготовка к экзамену 28 декабря" })).toBeVisible();
-  const topics = page.locator("main a[href^='#/review/T']");
+  const topics = page.locator("main .lesson-grid a[href^='#/review/T']");
   await expect(topics).toHaveCount(6);
   // The direct link exercises the legacy quick route. A course tile starts the sequenced program.
   await expect(topics.first()).toHaveAttribute("href", "#/review/T1");
   await go(page, "review/T1");
   expect((await readProgress(page))?.learningPath).toBeUndefined();
-  await page.getByRole("link", { name: "Начать самостоятельную задачу" }).click();
+  const ratePractice = page.getByRole("link", { name: "Самостоятельная задача", exact: true })
+    .and(page.locator('a[href="#/practice/T1-Q-EAR"]'));
+  await expect(ratePractice).toBeVisible();
+  await ratePractice.click();
   const answer = page.locator('[id="T1-Q-EAR-answer"]');
   await answer.fill("19,56");
   await page.getByLabel(/^Единица ответа:/).selectOption("fraction");
@@ -47,12 +50,15 @@ test("compact route, wrong unit, reference return, unseen transfer and legacy st
   await expect(page).toHaveURL(/learn\/T1-01$/);
   await page.getByRole("button", { name: "К заданию · продолжить с черновиком" }).click();
   await expect(answer).toHaveValue("19,56");
+  await page.getByRole("button", { name: "Попробовать ещё раз" }).click();
+  await expect(page.getByText("Полный разбор и эталон")).toHaveCount(0);
   await page.getByRole("button", { name: /Проверить ответ/ }).click();
   await expect(page.locator(".feedback")).toContainText("использовалась помощь");
   await page.locator(".feedback a").filter({ hasText: "Вернуться к экономической логике" }).click();
   await expect(page).toHaveURL(/learn\/T1-01\/T1-F-EAR$/);
   await page.getByRole("button", { name: "К заданию · продолжить с черновиком" }).click();
   await expect(answer).toHaveValue("19,56");
+  await page.getByRole("button", { name: "Попробовать ещё раз" }).click();
   await page.getByRole("button", { name: /Проверить ответ/ }).click();
   const transfer = page.getByRole("link", { name: "Новая задача на этот механизм" });
   await expect(transfer).toHaveAttribute("href", "#/practice/T1-CFX-S2");
@@ -125,11 +131,11 @@ test("diagnostic and both fixed papers keep reserves hidden until submission", a
   await page.getByText("Конец второго года.", { exact: true }).click();
   await page.getByRole("button", { name: "Завершить и проверить" }).click();
   await expect(page.getByRole("heading", { name: "Что потренировать" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "D₀, D₁ и терминальная стоимость в DDM", exact: true })).toHaveAttribute("href", "#/practice/T2-Q-GORDON");
+  await expect(page.getByRole("link", { name: "D₀, D₁ и терминальная стоимость в DDM", exact: true })).toHaveAttribute("href", "#/practice/T2-Q-GORDON/diagnostic");
   await go(page, "exam/FINAL");
   await page.getByRole("button", { name: "Сохранить в архив и выбрать новый вариант" }).click();
   await openPreviousPapers(page);
-  await page.getByRole("button", { name: "Собрать FINAL-FINALS-REHEARSAL" }).click();
+  await page.getByRole("button", { name: "Собрать FINAL-FINALS-REHEARSAL", exact: true }).click();
   await expect(page.getByText("Полный разбор и эталон")).toHaveCount(0);
   await page.locator('[id="FINAL-Q01-price"]').fill("98,45");
   await page.getByLabel(/^Единица ответа:/).selectOption("rub");
@@ -151,7 +157,7 @@ test("diagnostic and both fixed papers keep reserves hidden until submission", a
   expect(first.answers.slice(-8).map(answer => answer.score)).toEqual(Array(8).fill(1));
   await page.getByRole("button", { name: "Выбрать новый вариант" }).click();
   await openPreviousPapers(page);
-  await page.getByRole("button", { name: "Собрать FINAL-FINALS-REHEARSAL" }).click();
+  await page.getByRole("button", { name: "Собрать FINAL-FINALS-REHEARSAL", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("не хватает невиданных");
   await expect(page.getByRole("button", { name: "Разрешить знакомые и собрать FINAL-FINALS-REHEARSAL" })).toBeVisible();
   await openPreviousPapers(page);

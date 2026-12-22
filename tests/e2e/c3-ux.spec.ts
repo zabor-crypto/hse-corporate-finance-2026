@@ -37,9 +37,11 @@ for (const engine of ["chromium", "webkit"] as const) {
         // A manual WebKit launch must override the Chromium project's executable.
         engine === "webkit" ? { executablePath: webkit.executablePath() } : {},
       );
+      const touch = engine === "webkit" && width <= 600;
       const context = await browser.newContext({
         viewport: { width, height: 1000 },
         reducedMotion: "reduce",
+        ...(touch ? { isMobile: true, hasTouch: true } : {}),
       });
       const page = await context.newPage();
       const errors: string[] = [];
@@ -127,23 +129,23 @@ for (const engine of ["chromium", "webkit"] as const) {
           seminarMap.length,
         );
         await expect(page.locator("main")).not.toContainText("MVP");
-        await page
-          .locator(".curriculum-list")
-          .first()
-          .getByRole("link", { name: "Изучить раздел" })
-          .first()
-          .click();
+        const firstLesson = page.locator(".curriculum-list").first()
+          .getByRole("link", { name: "Изучить раздел" }).first();
+        if (touch) await firstLesson.tap();
+        else await firstLesson.click();
         await expect(page.locator("main h1")).toHaveText(lessons[0].title);
         if (width <= 600) {
-          await page.getByRole("button", { name: /Открыть меню/ }).click();
+          const menu = page.getByRole("button", { name: /Открыть меню/ });
+          if (touch) await menu.tap();
+          else await menu.click();
           await expect(
             page.getByRole("button", { name: /Закрыть меню/ }),
           ).toHaveAttribute("aria-expanded", "true");
         }
-        await page
-          .getByRole("navigation")
-          .getByRole("link", { name: "Мой прогресс", exact: true })
-          .click();
+        const progressLink = page.getByRole("navigation")
+          .getByRole("link", { name: "Мой прогресс", exact: true });
+        if (touch) await progressLink.tap();
+        else await progressLink.click();
         await expect(page.locator("main h1")).toHaveText(
           "Каждая ошибка — следующий шаг.",
         );
@@ -201,6 +203,8 @@ for (const engine of ["chromium", "webkit"] as const) {
     );
     const context = await browser.newContext({
       viewport: { width: 390, height: 1000 },
+      isMobile: true,
+      hasTouch: true,
     });
     const p = problems.find((p) => p.id === "T3-Q06")!;
     const stage = p.stages[0];
@@ -220,16 +224,16 @@ for (const engine of ["chromium", "webkit"] as const) {
         .getByRole("button", {
           name: "Показать опоры · отметить использование помощи",
         })
-        .click();
+        .tap();
       await page
         .getByRole("button", { name: "Открыть учебный раздел" })
-        .click();
+        .tap();
       await expect(page.locator("main h1")).toHaveText(
         lessons.find((l) => l.id === p.lessonId)!.title,
       );
       await page
         .getByRole("button", { name: "К заданию · продолжить с черновиком" })
-        .click();
+        .tap();
       await expect(page.locator("main h1")).toHaveText(p.title);
       await expect(page.locator(`[id="${p.id}-${stage.id}"]`)).toHaveValue(
         String(stage.expected),
@@ -241,7 +245,7 @@ for (const engine of ["chromium", "webkit"] as const) {
       await expect(page.locator(`[id="${p.id}-${stage.id}"]`)).toHaveValue(
         String(stage.expected),
       );
-      await page.getByRole("button", { name: "Проверить ответ" }).click();
+      await page.getByRole("button", { name: "Проверить ответ" }).tap();
       await expect
         .poll(() => readProgress(page).then((p) => p?.answers.at(-1)?.score))
         .toBe(1);
@@ -249,7 +253,7 @@ for (const engine of ["chromium", "webkit"] as const) {
       const event = page.waitForEvent("download");
       await page
         .getByRole("button", { name: "Экспорт JSON", exact: true })
-        .click();
+        .tap();
       const download = await event;
       const exportPath = info.outputPath(`${engine}-synthetic-progress.json`);
       await download.saveAs(exportPath);
@@ -259,6 +263,8 @@ for (const engine of ["chromium", "webkit"] as const) {
       });
       const importedContext = await browser.newContext({
         viewport: { width: 390, height: 1000 },
+        isMobile: true,
+        hasTouch: true,
       });
       try {
         const imported = await importedContext.newPage();

@@ -39,7 +39,7 @@ for (let n = 23; n <= 30; n++) {
     );
     expect(record.reasoningStatus).toBe("NOT_SUBMITTED");
     await expect(page.locator(".feedback")).toContainText(
-      "не подтверждает понимание",
+      "Обоснование проверяется отдельно по рубрике",
     );
   });
 }
@@ -83,6 +83,7 @@ for (const family of transferFamilies) {
     await expect(page.locator(".feedback")).toContainText(
       "Самопроверка по рубрике отмечена",
     );
+    await page.getByRole("button", { name: "Попробовать ещё раз", exact: true }).click();
     await submitPractice(page);
     const repeat = (await readProgress(page))!.answers.at(-1)!;
     expect(repeat.assessmentContext?.seenBefore).toBe(true);

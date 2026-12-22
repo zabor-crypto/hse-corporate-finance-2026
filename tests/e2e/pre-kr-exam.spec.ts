@@ -12,7 +12,7 @@ test("fixed training paper: explicit seen fallback, voluntary timer, retained ol
   await page.goto("./build-info.json");
   await seedLegacyProgressBeforeBoot(page, data);
   await page.goto("#/exam/T4");
-  await expect(page.getByRole("heading", { level: 1, name: "Соберите всё вместе." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Тренировочные работы" })).toBeVisible();
   const seed = page.getByLabel("Номер набора (seed)", { exact: true });
   const unseen = page.getByLabel("Только задания без прежних показов и попыток в этой истории", { exact: true });
   const watch = page.getByLabel("Включить авторский таймер · по желанию", { exact: true });

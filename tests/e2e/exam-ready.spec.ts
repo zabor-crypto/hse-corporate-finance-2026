@@ -3,9 +3,9 @@ import finalPack from '../../src/runtime/final-pack';
 import {assessedStages} from '../../src/engine/grading/attempt';
 import {isFreeTextProblem,readyObjectiveSummary} from '../../src/exam/ready-answer';
 import {readProgress,referenceUnit} from './helpers';
-for(const variant of ['FINAL-READY-A-V2','FINAL-READY-B']) {
+for(const variant of ['FINAL-READY-A-V3','FINAL-READY-B']) {
  test(`${variant}: independent paper, text reload, separate score and persisted rubric`,async({page},info)=>{
-  const label = variant === 'FINAL-READY-A-V2' ? 'Начать вариант A' : 'Начать вариант B';
+  const label = variant === 'FINAL-READY-A-V3' ? 'Начать вариант A' : 'Начать вариант B';
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
   await page.goto('./#/catalog/FINAL');await expect(page.locator('main h1')).toBeVisible();
   await expect(page.locator('a[href^="#/practice/FINAL-READY-"]')).toHaveCount(0);

@@ -7,16 +7,18 @@ import type { AnswerRecord, Draft, Mode, Progress } from "../storage/progress";
 import { reasoningStatus, draftKey } from "../storage/progress";
 import { journalDraft, journalReturnContext } from "../storage/draftJournal";
 import { assessedStages, gradeAttempt } from "../engine/grading/attempt";
-import { unitPolicy, units } from "../engine/grading/units";
+import { gradeWithUnits, unitPolicy, units, type UnitId } from "../engine/grading/units";
 import { Link, pct, emptyDraft } from "./Common";
 import { remedyRouteFor } from "../curriculum/errors";
 import { answerFeedback } from "../pedagogy/feedback";
-import { stageWorkedCalculation } from "../exam/stage-worked-calculations";
+import { roundingPlacesFromTolerance } from "../pedagogy/answer-format";
+import { SolutionExplanation, useSolutionGuide } from "./SolutionExplanation";
+import { studyPracticeRoute } from "../pedagogy/practice-route";
 export const grade = gradeAttempt;
 
 function numericInputNote(tolerance: number, unit: string) {
-  const places = Math.round(-Math.log10(2 * tolerance));
-  if (places >= 0 && places <= 6 && Math.abs(tolerance - 0.5 * 10 ** -places) < 1.1e-9) {
+  const places = roundingPlacesFromTolerance(tolerance);
+  if (places !== undefined) {
     return places === 0 ? "Округлите до целого в выбранной единице." :
       `Округлите до ${places} знаков после запятой (${unit}).`;
   }
@@ -237,6 +239,7 @@ export function Feedback({
   update,
   returnRoute,
   returnField,
+  diagnosticRoute,
   showTransfer = true,
   showQuestionPoints = false,
 }: {
@@ -246,13 +249,15 @@ export function Feedback({
   update?: (fn: (p: Progress) => Progress) => void;
   returnRoute?: string;
   returnField?: string;
+  diagnosticRoute?: string | null;
   showTransfer?: boolean;
   showQuestionPoints?: boolean;
 }) {
   const coverage = coverageFor(p.id);
   const failedStage = result.stageResults.find(stage => !stage.correct)?.id;
-  const theoryRoute = remedyRouteFor(p.id, getActivePack().registry, p, failedStage)
-    ?? `learn/${p.lessonId}`;
+  const theoryRoute = diagnosticRoute === undefined
+    ? remedyRouteFor(p.id, getActivePack().registry, p, failedStage) ?? `learn/${p.lessonId}`
+    : diagnosticRoute;
   const openReference = (targetRoute: string) => {
     if (!update || !returnRoute) return;
     update(state => {
@@ -261,7 +266,7 @@ export function Feedback({
       if (!returnRoute.startsWith("practice/")) return { ...state, returnContext };
       const key = `${p.id}@${p.version}`;
       const old = state.exposures?.[key];
-      const mode = /(?:\/study|\/after-a-study)$/.test(returnRoute) ? "study" : "practice";
+      const mode = studyPracticeRoute(returnRoute.split("/")[2]) ? "study" : "practice";
       const draft = draftKey(mode, p.id, p.version);
       const previousDraft = state.drafts[draft] ?? null;
       const assistedDraft = { ...(previousDraft ?? emptyDraft()), assistanceUsed: true };
@@ -284,26 +289,24 @@ export function Feedback({
       };
     });
   };
-  const step = showTransfer && data && nextPractice(practiceIndex, data, { fromId: p.id, topic: coverage[0]?.topicId, afterHelp: true });
+  const step = showTransfer && data && nextPractice(practiceIndex, data, { fromId: p.id, topic: coverage[0]?.topicId, afterHelp: true, diagnostic: returnRoute?.split("/")[2]?.startsWith("diagnostic") ?? false });
   const next = step && step.reason === "transfer" ? step.id : undefined;
   const sheetRoute = coverage.length ? `review/${coverage[0].topicId}/${coverage[0].id}` : null;
   const [checked, setChecked] = useState<number[]>([]);
+  const guide = useSolutionGuide(result, p.id === result.problemId && p.version === result.version);
   const state = data
     ? reasoningStatus(result, data)
     : (result.reasoningStatus ?? "LEGACY_NOT_ASSESSED");
   return (
     <div
       className={`feedback ${result.score === 1 ? "correct" : ""}`}
-      role="status"
     >
-      <h3>
+      <h3 role="status">
         {showQuestionPoints
           ? `За это задание ${(result.objectiveScore ?? result.score).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} из 1 балла`
           : `Числа и выбор вариантов: ${pct(result.objectiveScore ?? result.score)}`}
       </h3>
-      <p>
-        {statusLabels[state]}. Автоматический балл не подтверждает понимание; программа не проверяет содержание объяснения.
-      </p>
+      {p.reasoning && <p>{statusLabels[state]}. Обоснование проверяется отдельно по рубрике.</p>}
       {result.assessmentContext && <p>{result.assessmentContext.assistanceUsed ? "В этой попытке использовалась помощь." : "В этой попытке обращение к помощи не отмечено."}</p>}
       {sheetRoute && <p>
         {result.mode !== "exam" && `Лист A4 №${coverage[0].sheet} · `}
@@ -314,24 +317,29 @@ export function Feedback({
       {result.unitsStatus === undefined && (
         <p>Историческая запись: единицы ответа отдельно не проверялись.</p>
       )}
-      {result.stageResults.map((r) => {
+      {result.stageResults.map(r => {
         const help = answerFeedback(p, r.id, r.errorCode);
+        const stage = p.stages.find(stage => stage.id === r.id);
+        const raw = result.userResponse.values[r.id];
+        const unit = result.userResponse.units?.[r.id];
+        const unitLabel = unit && Object.hasOwn(units, unit) ? units[unit as UnitId].label : unit;
+        let hypothesis: string | undefined;
+        if (guide?.kind === "numeric" && guide.errorHypothesesPercent && stage?.unit === "%" && r.errorCode === "VALUE" && raw?.trim()) {
+          const normalized = gradeWithUnits({ response: raw, responseUnit: unit, expected: stage.expected, referenceUnit: stage.unit, tolerance: stage.tolerance });
+          if (normalized.unitStatus === "ASSESSED" && normalized.canonicalResponse !== null) {
+            const percent = normalized.canonicalResponse * 100;
+            const match = Object.keys(guide.errorHypothesesPercent).find(value => Math.abs(Number(value) - percent) < 1e-9);
+            if (match) hypothesis = guide.errorHypothesesPercent[match];
+          }
+        }
         return <div key={r.id}>
-          <p>{r.correct ? "✓" : "↳"} {p.stages.find(s => s.id === r.id)?.label ?? "Выбор ответа"}: {r.correct ? "верно" : help.message}</p>
-          {!r.correct && <p><b>Первый шаг.</b> {help.firstStep}</p>}
+          <p>{r.correct ? "✓" : "↳"} {stage?.label ?? "Выбор ответа"}: {r.correct ? "верно" : help.message}</p>
+          {stage && raw?.trim() && <p>Введено {raw}{unitLabel ? ` ${unitLabel}` : ""}.</p>}
+          {!r.correct && <p><b>Первый шаг.</b> {hypothesis ?? help.firstStep}</p>}
         </div>;
       })}
       {!!p.commonErrors?.length && result.stageResults.some(stage => !stage.correct && stage.errorCode === "VALUE") &&
         <details><summary>Что стоит перепроверить</summary><ul>{p.commonErrors.map(error => <li key={error.code}>{error.message}</li>)}</ul></details>}
-      {p.options && <ul>{p.options.map(option => {
-        const correct = p.correctOptionIds?.includes(option.id);
-        const chosen = result.userResponse.selected.includes(option.id);
-        const truth = option.statementTrue;
-        return <li key={option.id}>{option.label} · {correct ? chosen ? "выбрано верно" : "нужный вариант пропущен" :
-          chosen ? "лишний выбор" : "отвергнуто верно"}
-          {truth !== undefined && ` · утверждение ${truth ? "верно" : "неверно"}`}
-          {option.explanation && <p>{option.explanation}</p>}</li>;
-      })}</ul>}
       {p.id === "T4-READY-RISK" && <p>Самопроверка решения: вероятность отрицательного NPV 25% выше лимита 20%. По правилу задачи проект отклоняется.</p>}
       {p.stages.length > 1 && <p>Вес видимого шага указан в разборе. Следующий шаг сверяется со своим эталоном, ошибка из предыдущего поля в него не переносится.</p>}
       {p.reasoning && (
@@ -379,27 +387,15 @@ export function Feedback({
           <small>Это ваша отметка, а не оценка преподавателя.</small>
         </details>
       )}
-      <details>
-        <summary>Полный разбор и эталон</summary>
-        {p.solution.map((s, i) => (
-          <p key={i}>{s}</p>
-        ))}
-        {p.stages.filter(s => result.stageResults.some(resultStage => resultStage.id === s.id)).map((stage) => {
-          const calculation = stageWorkedCalculation(p, stage);
-          return <p key={stage.id}>
-            <b>{stage.label}: {stage.expected} {stage.unit} · вес {stage.weight}</b>
-            {calculation && <><br />{calculation}</>}
-          </p>;
-        })}
-      </details>
-      {result.score < 1 && (
+      <SolutionExplanation key={result.id} p={p} result={result} guide={guide}/>
+      {result.score < 1 && (theoryRoute || showTransfer) && (
         <div className="diagnostic">
-          <Link
+          {theoryRoute && <Link
             to={theoryRoute}
             onClick={() => openReference(theoryRoute)}
           >
             Вернуться к экономической логике
-          </Link>
+          </Link>}
           {showTransfer && coverage.length > 0 && (next ? <p><Link to={`practice/${next}`}>Новая задача на этот механизм</Link></p> :
             <p>В компактном ядре нет другой невиданной постановки на этот шаг. Сверьте разбор перед повтором.</p>)}
         </div>

@@ -11,6 +11,7 @@ import {
   type StoredProgress,
 } from "./progressCodec";
 import {
+  checkpointDraftWrites,
   readJournals,
   clearRecoveredJournals,
   setJournalRevision,
@@ -128,6 +129,9 @@ export class ProgressRepository {
           kind: "legacy-conflict-preserved",
         });
       tx.objectStore("state").put(env, "current");
+      // A reload can interrupt the acknowledgement after IndexedDB commits this
+      // intermediate draft. Make it the recovery preimage in this writer's journal.
+      checkpointDraftWrites(this.data.drafts, next.drafts);
     } catch (e) {
       tx.abort();
       await done.catch(() => {});

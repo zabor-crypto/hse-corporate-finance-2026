@@ -39,7 +39,9 @@ test("after the inverse case has already been seen, an implied-growth mistake op
   await expect(page).toHaveURL(/#\/learn\/T2-02\/exam-ddm-inverse$/);
   await expect(page.getByRole("heading", { name: "Как проверить рост, подразумеваемый ценой" })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "К результату контрольной" }).click();
+  await expect(page.getByRole("link", { name: "К пробнику B", exact: true }))
+    .toHaveAttribute("href", "#/exam/FINAL/variant-b");
+  await page.getByRole("button", { name: "К результату варианта A" }).click();
   await expect(page).toHaveURL(/#\/exam\/FINAL\/variant-a$/);
   const progress = await readProgress(page);
   expect(progress?.answers.find(answer => answer.problemId === "FINAL-READY-A3")
@@ -58,6 +60,13 @@ test("A3 leads to an unseen inverse Gordon case, a new solution and B", async ({
   await page.locator('[id="FINAL-READY-A3-growth-unit"]').selectOption("percent");
   await page.getByRole("button", { name: "Завершить и проверить" }).click();
   await page.getByRole("link", { name: "Практика после варианта A", exact: true }).click();
+  await expect(page).toHaveURL(/#\/practice\/T2-EXT-07\/after-a$/);
+  const result = (await readProgress(page))?.exam;
+  await page.getByRole("link", { name: "К результату варианта A", exact: true }).click();
+  await expect(page).toHaveURL(/#\/exam\/FINAL\/variant-a$/);
+  expect((await readProgress(page))?.exam).toEqual(result);
+  // Opening the task can change the recommendation. Browser Back still returns to this task.
+  await page.goBack();
   await expect(page).toHaveURL(/#\/practice\/T2-EXT-07\/after-a$/);
   const fields = page.locator('main input[inputmode="decimal"]');
   await fields.nth(0).fill("9,52");

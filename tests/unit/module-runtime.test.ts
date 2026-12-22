@@ -1,3 +1,4 @@
+import { priorDividendWording } from "../../src/exam/dividend-payment-wording";
 import { describe, it, expect } from "vitest";
 import { topics, lessons, formulas, problems } from "../../src/content";
 import {
@@ -22,8 +23,12 @@ describe("module isolation and raw ratio inputs", () => {
     expect(getActivePack().id).toBe(previous.id);
     const rich=getLoadedPacks().find(p=>p.id==="T3")!;
     // The reviewed supplement is a live view; the original124-row adapter is unchanged.
-    expect(rich.content.problems.slice(0,problems.length)).toEqual(problems);
-    problems.forEach((p,i)=>expect(rich.content.problems[i]).toBe(p));
+    const published = rich.content.problems.slice(0, problems.length);
+    expect(published).toHaveLength(problems.length);
+    problems.forEach((problem, index) => {
+      if (problem.id === "C3-T02") expect(priorDividendWording(published[index], problem.version)).toEqual(problem);
+      else expect(published[index]).toBe(problem);
+    });
     expect(rich.content.lessons).toBe(lessons);
     expect(rich.content.problems.some(p=>p.id==="T3-HV01")).toBe(true);
     const fixture={...problems[0],id:"TEST-LATE-UNPUBLISHED"};

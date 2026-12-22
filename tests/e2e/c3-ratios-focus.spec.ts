@@ -5,6 +5,7 @@ import { problems, formulas } from "../../src/content";
 import { c3RatiosFocusBlueprint as template } from "../../src/curriculum/c3-ratios-focus";
 import { referenceUnit, screenshotEvidence, readProgress } from "./helpers";
 import type { Progress } from "../../src/storage/progress";
+test.use({ isMobile: true, hasTouch: true });
 const KEY = "cflos.progress.v1";
 const base = `http://127.0.0.1:${process.env.CFLOS_DELTA_PORT ?? 5202}/hse-corporate-finance-2026/`;
 const second = `http://127.0.0.1:${process.env.CFLOS_DELTA_SECOND_PORT ?? 5203}/hse-corporate-finance-2026/`;
@@ -35,7 +36,7 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
     await expect(page.getByRole("button", { name: "Собрать " + template.id, exact: true })).toBeVisible();
     await page.getByLabel("Номер набора (seed)").fill("17");
     await screenshotEvidence(page, info, "focus-intro");
-    await page.getByRole("button", { name: "Собрать " + template.id, exact: true }).click();
+    await page.getByRole("button", { name: "Собрать " + template.id, exact: true }).tap();
     await expect(page.locator(".question-title")).toHaveText("Задание 1");
     const session = (await read(page)).exam!;
     expect(session.problemIds).toEqual(ids);
@@ -46,7 +47,7 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
     for (let i = 0; i < ids.length; i++) {
         const q = problems.find(p => p.id === ids[i])!;
         const oracle = oracles[i];
-        await page.getByRole("button", { name: `Вопрос ${i + 1}`, exact: true }).click();
+        await page.getByRole("button", { name: `Вопрос ${i + 1}`, exact: true }).tap();
         await expect(page.locator(".question-title")).toHaveText(`Задание ${i + 1}`);
         await expect(page.locator(".problem-prompt")).toHaveText(q.independent!.prompt);
         await noLeaks(page);
@@ -64,10 +65,12 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
         }
         for (const id of oracle.correctOptionIds ?? []) {
             const option = q.options!.find(o => o.id === id)!;
-            await page.getByRole(q.type === "single" ? "radio" : "checkbox", { name: option.label, exact: true }).check();
+            const control = page.getByRole(q.type === "single" ? "radio" : "checkbox", { name: option.label, exact: true });
+            if (!await control.isChecked()) await control.tap();
+            await expect(control).toBeChecked();
         }
         if (i === 0) {
-            await page.locator(".workpad summary").click();
+            await page.locator(".workpad summary").tap();
             await page.getByLabel("Черновик расчётов", { exact: true }).fill("Синтетическая проверка: сопоставить показатели и базы.");
             await screenshotEvidence(page, info, "focus-calculation-before-submit");
             await page.reload();
@@ -80,7 +83,7 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
             }
         }
     }
-    await page.getByRole("button", { name: "Завершить и проверить", exact: true }).click();
+    await page.getByRole("button", { name: "Завершить и проверить", exact: true }).tap();
     await expect(page.locator("main h1")).toContainText("Числа и выбор вариантов:");
     const graded = (await read(page)).answers.filter(a => a.id.startsWith(session.id + ":"));
     expect(graded).toHaveLength(6);
@@ -93,9 +96,9 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
     }
     await screenshotEvidence(page, info, "focus-reviewed-result");
     await fits(page);
-    await page.getByRole("button", { name: "Выбрать новый вариант", exact: true }).click();
+    await page.getByRole("button", { name: "Выбрать новый вариант", exact: true }).tap();
     expect((await read(page)).archives.some((a: any) => a.session?.id === session.id && JSON.stringify(a.session.paper) === JSON.stringify(session.paper))).toBe(true);
-    await page.getByRole("button", { name: "Собрать " + template.id, exact: true }).click();
+    await page.getByRole("button", { name: "Собрать " + template.id, exact: true }).tap();
     await expect(page.getByLabel("Паспорт контрольной")).toContainText("Ранее открывались: 6 из 6");
     const repeated = (await read(page)).exam!;
     expect(repeated.paper!.blueprint).toEqual(template);
@@ -112,27 +115,28 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
     const cash = q.stages.find(s => s.id === "cfo")!;
     await page.getByLabel("Единица ответа: " + cash.label, { exact: true }).selectOption("thousand-rub");
     const beforePracticeIds = new Set((await read(page)).answers.map(a => a.id));
-    await page.getByRole("button", { name: "Проверить ответ", exact: true }).click();
+    await page.getByRole("button", { name: "Проверить ответ", exact: true }).tap();
     await expect.poll(async () => (await read(page)).answers.find(a => !beforePracticeIds.has(a.id) && a.problemId === q.id && a.mode === "practice")?.stageResults.find(s => s.id === "cfo")?.correct).toBe(false);
     await page.getByLabel("Единица ответа: " + cash.label, { exact: true }).selectOption("million-rub");
     await page.locator(`[id="${q.id}-current-ratio"]`).fill("2,40004");
-    await page.getByRole("button", { name: "Проверить ответ", exact: true }).click();
+    await page.getByRole("button", { name: "Проверить ответ", exact: true }).tap();
     await expect.poll(async () => (await read(page)).answers.at(-1)!.score).toBe(1);
-    await page.getByRole("button", { name: "Показать опоры · отметить использование помощи", exact: true }).click();
-    await page.getByRole("button", { name: "Открыть учебный раздел", exact: true }).click();
+    await page.getByRole("button", { name: "Показать опоры · отметить использование помощи", exact: true }).tap();
+    await page.getByRole("button", { name: "Открыть учебный раздел", exact: true }).tap();
     await expect(page.locator("main h1")).toBeVisible();
-    await page.getByRole("button", { name: "К заданию · продолжить с черновиком", exact: true }).click();
+    await page.getByRole("button", { name: "К заданию · продолжить с черновиком", exact: true }).tap();
     await expect(page.locator(`[id="${q.id}-current-ratio"]`)).toHaveValue("2,40004");
-    await page.getByRole("button", { name: "Проверить ответ", exact: true }).click();
+    await page.getByRole("button", { name: "Попробовать ещё раз", exact: true }).tap();
+    await page.getByRole("button", { name: "Проверить ответ", exact: true }).tap();
     await expect.poll(async () => (await read(page)).answers.at(-1)!.assessmentContext?.assistanceUsed).toBe(true);
-    await page.getByRole("button", { name: formulas.find(f => f.id === "current-liquidity")!.title, exact: true }).click();
+    await page.getByRole("button", { name: formulas.find(f => f.id === "current-liquidity")!.title, exact: true }).tap();
     await expect(page.locator(".formula-card")).toHaveAttribute("id", "current-liquidity");
     await expect(page.locator(".katex-mathml math").first()).toBeAttached();
     await expect(page.locator(".katex-html").first()).toBeVisible();
     await expect(page.locator(".katex-error")).toHaveCount(0);
     await fits(page);
     await screenshotEvidence(page, info, "focus-theory-math");
-    await page.getByRole("button", { name: "К заданию · продолжить с черновиком", exact: true }).click();
+    await page.getByRole("button", { name: "К заданию · продолжить с черновиком", exact: true }).tap();
     await importData(page, legacy);
     const merged = await read(page);
     for (const old of legacy.answers as Progress["answers"])
@@ -140,7 +144,7 @@ test("six ratios: independent assessment, reviewed grading, repeat passport, hel
     for (const old of graded)
         expect(merged.answers.find(a => a.id === old.id)).toEqual(old);
     const event = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Экспорт JSON", exact: true }).click();
+    await page.getByRole("button", { name: "Экспорт JSON", exact: true }).tap();
     const file = info.outputPath("synthetic-focus-old-new.json");
     await (await event).saveAs(file);
     const exported = JSON.parse(readFileSync(file, "utf8"));

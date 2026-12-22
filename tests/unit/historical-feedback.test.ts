@@ -47,6 +47,7 @@ it("renders an accepted historical snapshot without optional diagnostic metadata
   );
   expect(html).toContain("Историческая запись");
   expect(html).toContain("0%");
+  expect(html).toContain("1 млн ₽");
 });
 it.each([{ commonErrors: "bad" }, { formulaIds: 42 }, { lessonId: 42 }])(
   "rejects malformed optional diagnostic metadata on import: %j",

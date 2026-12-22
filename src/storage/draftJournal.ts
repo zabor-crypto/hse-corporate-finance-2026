@@ -88,6 +88,16 @@ export function journalReturnContext(current: Reference, previous: Reference) {
 export function setJournalRevision(next: number) {
   revision = next;
 }
+export function checkpointDraftWrites(before: Progress["drafts"], next: Progress["drafts"]) {
+  let changed = false;
+  for (const entry of entries) {
+    const written = next[entry.key] ?? null;
+    if (same(written, before[entry.key] ?? null) || same(written, entry.previous)) continue;
+    entry.previous = written;
+    changed = true;
+  }
+  if (changed) persist();
+}
 export function acknowledgeDrafts(data: Progress, next: number) {
   revision = next;
   entries = entries.filter((e) => !same(data.drafts[e.key], e.draft));

@@ -269,3 +269,15 @@ export async function waitForLoadedHeading(page: Page) {
   await expect(page.locator("main h1")).toBeVisible();
   await expect(page.locator("main h1")).not.toContainText("Загрузка");
 }
+
+export async function openLessonPractice(page: Page, problemId: string) {
+  const selector = `a[href="#/practice/${problemId}"]`;
+  const link = page.locator(`main ${selector}:visible`).first();
+  if (!await link.isVisible()) {
+    const details = page.getByRole("region", { name: "Продолжение обучения" })
+      .locator("details").filter({ has: page.locator(selector) });
+    await details.locator("summary").click();
+  }
+  await expect(link).toBeVisible();
+  await link.click();
+}

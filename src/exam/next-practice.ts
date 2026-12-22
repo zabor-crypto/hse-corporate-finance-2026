@@ -20,10 +20,12 @@ interface PracticeSource {
   fromId?: string;
   preferredId?: string;
   afterHelp?: boolean;
+  diagnostic?: boolean;
 }
 
 // The few metadata exceptions keep module payloads out of the home bundle.
 const versions: Record<string, string> = {
+  "C3-T02": "1.1.0",
   "FINAL-Q03": "1.0.1",
   "FINAL-Q07": "1.0.1",
   "FINAL-READY-A2-V2": "2.0.0",
@@ -38,6 +40,11 @@ const writtenProblems = new Set(["T4-READY-CHOICE", "FINAL-READY-A9", "FINAL-REA
 const editorialMeta = new Map<string, (typeof editorialIndex)[number]>(editorialIndex.map(item => [item.id, item]));
 const courseChecks = new Set<string>(courseProgram.flatMap(topic => topic.check.map(([id]) => id)));
 const families: Record<string, string> = {
+  "FINAL-READY-A5-V2": "ready-risk-model-applied",
+  "FINAL-READY-A4-V2": "ready-cfo-receipts-cash-rollforward",
+  "FINAL-READY-A8-V2": "ready-equity-finite-liquidation-inverse",
+  "FINAL-A08-V2": "ready-fcfe-fcff-reconciliation-immediate-cash",
+
   "C3-M01": "c3-three-year-reconstruction",
   "C3-M02": "c3-three-year-reconstruction",
   "C3-Q01": "C3-cost-bridge",
@@ -183,7 +190,7 @@ export function nextPractice(index: readonly PracticeIndexEntry[], data: Progres
   if (origin && source.afterHelp) {
     if (recordedHelp(origin, data, latest.get(origin.id))) {
       // The diagnostic explicitly offers a two-stage DDM case after work on the Gordon model.
-      const fromDiagnostic = data.learningPath?.scenario === "diagnostic" &&
+      const fromDiagnostic = (source.diagnostic ?? data.learningPath?.scenario === "diagnostic") &&
         data.answers.some(answer => answer.problemId === "FINAL-D02" && answer.mode === "exam");
       const targeted = origin.id === "T4-CFX-N5" ? "T4-CFX-O2"
         : fromDiagnostic && origin.id === "T2-Q-GORDON" ? "T2-CFX-N1"

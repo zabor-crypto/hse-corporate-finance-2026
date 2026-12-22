@@ -1,3 +1,4 @@
+import { useSolutionGuide } from "../../components/SolutionExplanation";
 import { useEffect, useRef, useState } from 'react';
 import type { Problem } from '../../content/types';
 import type { AnswerRecord, Draft, Progress } from '../../storage/progress';
@@ -13,6 +14,7 @@ export function FreeTextEditor({p,draft,onChange}:{p:Problem;draft:Draft;onChang
 /** Render only for a submitted record, always using that record's historical rubric. */
 export function FreeTextFeedback({record,data,update,saveUpdate}:{record:AnswerRecord;data:Progress;update:(fn:(p:Progress)=>Progress)=>void;saveUpdate?:(fn:(p:Progress)=>Progress)=>Promise<void>}) {
   const p=record.problemSnapshot as Problem,checked=freeReviewIndices(record,data),rubric=p.reasoning;
+  const guide = useSolutionGuide(record, p.id === record.problemId && p.version === record.version);
   const note = freeTextReviewNotes[`${record.problemId}@${record.version}`];
   const [saving,setSaving]=useState<'idle'|'writing'|'saved'|'error'|'unconfirmed'>('idle');
   const [saveError,setSaveError]=useState('');
@@ -31,7 +33,8 @@ export function FreeTextFeedback({record,data,update,saveUpdate}:{record:AnswerR
   return <section className="feedback"><h3>Свободный ответ · самопроверка</h3>
     <p>{record.userResponse.values.reasoning?.trim()?'Ответ записан.':'Ответ не представлен.'} Объективный балл за текст не выставляется.</p>
     <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{record.userResponse.values.reasoning}</p>
-    {rubric&&<><h4>Пример содержательного объяснения</h4><p>{rubric.sampleAnswer}</p>
+    {guide?.kind === "open" && <p>{guide.outline}</p>}
+    {rubric&&<><h4>Пример содержательного объяснения</h4><p>{guide?.kind === "open" ? guide.sample : rubric.sampleAnswer}</p>
       <p>Формулировки могут отличаться: сверьте смысл каждого критерия, а не совпадение слов.</p>
       <fieldset><legend>Критерии самопроверки · отмечено {checked.length} из {rubric.rubric.length}</legend>
         {rubric.rubric.map((item,i)=><label className="rubric-item" key={i}><input type="checkbox" checked={checked.includes(i)} onChange={()=>persist(x=>toggleFreeReview(x,record,i))}/>{item}</label>)}

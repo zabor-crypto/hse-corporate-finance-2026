@@ -1,3 +1,4 @@
+import { clarifyDividendPayment, dividendPaymentVersions } from "../exam/dividend-payment-wording";
 import {t3TeachingPaths} from "../pedagogy/t3-path";
 import {topics,lessons,formulas,problems,seminarMap,sampleExamIds} from "../content";
 import {curriculumRegistry,createCurriculumRegistry} from "../curriculum";
@@ -5,8 +6,19 @@ import {reviewLedger} from "../curriculum/review-ledger";
 import {t3HorizontalVerticalProblems} from "../content/t3-horizontal-vertical";
 const additions=t3HorizontalVerticalProblems.map(p=>({...p,reviewStatus:(p.id==="T3-HV01"&&p.version==="1.0.0"?"CONTENT_REVIEWED":"CONTENT_REVIEW_PENDING") as "CONTENT_REVIEWED"|"CONTENT_REVIEW_PENDING",oracleId:"T3-HV-INDEPENDENT-FRACTION-V1"}));
 // Live view: keep every legacy object and observe later adapter additions without mutating its124-row array.
-const runtimeProblems=()=>[...problems,...additions];
-const runtimeRegistry=createCurriculumRegistry({topics,lessons,formulas,problems:runtimeProblems()},{blueprints:curriculumRegistry.blueprints,reviewedProblemVersions:{...reviewLedger.problems,"T3-HV01":"1.0.0"}});
+const runtimeProblems=()=>[...problems,...additions].map(clarifyDividendPayment);
+const runtimeBlueprints = curriculumRegistry.blueprints.map(blueprint => blueprint.id === "C3-THEORY-40"
+  ? {
+      ...blueprint,
+      version: "1.1.0",
+      eligiblePool: blueprint.eligiblePool?.map(item => item.problemId === dividendPaymentVersions.id
+        ? { ...item, version: dividendPaymentVersions.clarifiedVersion } : item),
+    }
+  : blueprint);
+const runtimeRegistry = createCurriculumRegistry({ topics, lessons, formulas, problems: runtimeProblems() }, {
+  blueprints: runtimeBlueprints,
+  reviewedProblemVersions: { ...reviewLedger.problems, "T3-HV01": "1.0.0", [dividendPaymentVersions.id]: dividendPaymentVersions.clarifiedVersion },
+});
 export const content={topics,lessons,formulas,get problems(){return runtimeProblems();},seminarMap,sampleExamIds};
 export const registry=runtimeRegistry;
 

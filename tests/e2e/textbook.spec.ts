@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { content as t3 } from "../../src/runtime/t3-data";
 import { content as t4 } from "../../src/runtime/t4-data";
 import { cardsForTopic } from "../../src/content/textbook/cards";
-import { noPageOverflow } from "./helpers";
+import { noPageOverflow, openLessonPractice } from "./helpers";
 
 const routes = [
   { topic: "T1", lesson: "T1-01", anchor: "T1-F-EAR", practice: "T1-Q-EAR", unit: "percent" },
@@ -43,7 +43,7 @@ for (const route of routes) {
     if (route.topic === "T1" || route.topic === "T4") {
       await page.screenshot({ path: info.outputPath(`${route.topic}-example.png`) });
     }
-    await page.locator(`main a[href="#/practice/${route.practice}"]`).first().click();
+    await openLessonPractice(page, route.practice);
     const field = page.locator(".answer-stage input").first();
     await field.fill("9999999");
     await page.getByLabel(/^Единица ответа:/).first().selectOption(route.unit);

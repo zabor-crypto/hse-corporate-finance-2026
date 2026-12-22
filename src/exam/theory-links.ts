@@ -12,6 +12,10 @@ const option = "learn/T6-03/T6-F-ABANDON";
 const fcfe = "learn/T3-04/fcfe";
 
 export const linkedTheory: Record<string, Record<string, string>> = {
+  "FINAL-READY-A4-V2": Object.fromEntries(["collections", "advances-received", "customer-cash", "cfo"].map(stage => [stage, "learn/T3-04/direct-cfo"])),
+  "FINAL-READY-A8-V2": Object.fromEntries(["explicit-pv", "implied-liquidation", "revised-price"].map(stage => [stage, "learn/T6-01/finite-fcfe"])),
+  "FINAL-A08-V2": { selection: "learn/T6-01/s2" },
+  "FINAL-READY-A5-V2": { selection: "learn/T2-03/s1" },
   "T2-EXT-07": { growth: "learn/T2-02/exam-ddm-inverse", dividend: "learn/T2-02/exam-ddm-inverse" },
   "T4-EXT-03": { now: "learn/T4-04/exam-calendar-start", later: "learn/T4-04/exam-calendar-start" },
   "T4-EXT-04": { profit: "learn/T4-05/exam-break-even", value: "learn/T4-05/exam-break-even" },

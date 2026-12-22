@@ -131,9 +131,9 @@ test("the six-topic route permits skipping study tasks and submitting incomplete
       if (!firstPractice && route.startsWith("practice/")) skipped.push(route);
     }
     const nextTopic = courseProgram[topicIndex + 1]?.topic;
-    const destination = nextTopic ? `review/${nextTopic}` : "exam/FINAL/comprehensive";
+    const destination = nextTopic ? `review/${nextTopic}` : "review/FINAL";
     const onward = page.locator("main").getByRole("link", {
-      name: nextTopic ? "Перейти к следующей теме" : "К комплексной проверке", exact: true,
+      name: nextTopic ? "Перейти к следующей теме" : "Продолжить с оглавления", exact: true,
     });
     await page.getByRole("button", { name: "Начать проверку по теме" }).click();
     await expect(page.locator(".exam-navigation button")).toHaveCount(check.length);
@@ -157,7 +157,8 @@ test("the six-topic route permits skipping study tasks and submitting incomplete
     await onward.click();
     await expect(page).toHaveURL(url => url.hash === `#/${destination}`);
   }
-  await expect(page).toHaveURL(/\/exam\/FINAL\/comprehensive$/);
+  await expect(page).toHaveURL(/\/review\/FINAL$/);
+  await page.goto("#/exam/FINAL/comprehensive");
   await page.getByRole("button", { name: "Начать комплексную проверку" }).click();
   await expect(page.locator(".exam-navigation button")).toHaveCount(8);
   await page.getByRole("button", { name: "Завершить и проверить" }).click();
@@ -274,7 +275,7 @@ test("D02 returns to the same answer and then tests a new dividend schedule", as
   }
   await page.getByRole("button", { name: "Завершить и проверить" }).click();
   await page.getByRole("link", { name: "D₀, D₁ и терминальная стоимость в DDM", exact: true }).click();
-  await expect(page).toHaveURL(/\/practice\/T2-Q-GORDON$/);
+  await expect(page).toHaveURL(/\/practice\/T2-Q-GORDON\/diagnostic$/);
   const price = page.locator("#T2-Q-GORDON-answer");
   await price.fill("57,14");
   await page.getByLabel(/^Единица ответа/).selectOption("million-rub");
@@ -289,8 +290,8 @@ test("D02 returns to the same answer and then tests a new dividend schedule", as
   await price.fill("60");
   await submit(page);
   await expect(page.locator(".feedback")).toContainText("использовалась помощь");
-  await page.getByRole("link", { name: "Продолжить практику" }).click();
-  await expect(page).toHaveURL(/\/practice\/T2-CFX-N1$/);
+  await page.getByRole("link", { name: /Задание с другой датой дивиденда .* входит в проверку темы/ }).click();
+  await expect(page).toHaveURL(/\/practice\/T2-CFX-N1\/diagnostic$/);
   await expect(page.locator(".feedback")).toHaveCount(0);
   await expect(page.getByText("93,6", { exact: false })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("unassisted-transfer.png"), fullPage: true });
@@ -348,7 +349,7 @@ test("T4 reverse choices, partial chain and nominal cash flow transfer share one
   await returnWithDraft(page);
   await page.locator('.option input[value="b"]').check();
   await submit(page);
-  await page.getByRole("link", { name: "Продолжить практику" }).click();
+  await page.getByRole("link", { name: /^Следующее задание/ }).click();
   await expect(page).toHaveURL(/\/practice\/T4-CFX-N5$/);
   await page.getByRole("button", { name: "Открыть объяснение · отметить помощь", exact: true }).click();
   await returnWithDraft(page);
@@ -359,7 +360,7 @@ test("T4 reverse choices, partial chain and nominal cash flow transfer share one
   await submit(page);
   await expect(page.locator(".feedback")).toContainText("100%");
   await expect(page.locator(".feedback")).toContainText("использовалась помощь");
-  await page.getByRole("link", { name: "Продолжить практику" }).click();
+  await page.getByRole("link", { name: /Дополнительное объяснение/ }).click();
   await expect(page).toHaveURL(/\/practice\/T4-CFX-O2$/);
   await page.getByRole("textbox", { name: "Свободный ответ" }).fill("Приходы растут с ценами, фиксированные расходы сохраняются в номинале. Сначала пересобираю ряд по датам, затем нахожу его корень.");
   await submit(page);

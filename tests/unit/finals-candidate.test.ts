@@ -55,13 +55,14 @@ it("keeps all compact routes valid and the distinct exam pools disjoint and reta
   const final = await ensureModule("FINAL");
   const pools = final.registry.blueprints.map(blueprint =>
     assemblePaper(final.registry, blueprint, 44, { seenKeys: [] }, now).problemIds);
-  expect(pools.map(ids => ids.length)).toEqual([8, 7, 6, 9, 9, 9]);
-  expect(new Set(pools.flat()).size).toBe(40);
-  const former = pools[3];
-  const revised = pools[4];
+  expect(pools.map(ids => ids.length)).toEqual([8, 8, 7, 6, 9, 9, 9, 9]);
+  expect(new Set(pools.flat()).size).toBe(44);
+  const active = (id: string) => pools[final.registry.blueprints.findIndex(blueprint => blueprint.id === id)];
+  const former = active("FINAL-READY-A");
+  const revised = active("FINAL-READY-A-V2");
   expect(former.filter(id => !revised.includes(id))).toEqual(["FINAL-READY-A2"]);
   expect(revised.filter(id => !former.includes(id))).toEqual(["FINAL-READY-A2-V2"]);
-  expect(final.registry.blueprints[4].version).toBe("2.0.0");
+  expect(final.registry.blueprints.find(blueprint => blueprint.id === "FINAL-READY-A-V2")?.version).toBe("2.0.0");
   const topicPacks = await Promise.all(examTopics.map(topic => ensureModule(topic.id)));
   expect(new Set(examTopics.map(topic => topic.id)).size).toBe(6);
   const coveredExam = new Set();

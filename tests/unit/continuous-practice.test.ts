@@ -31,7 +31,7 @@ const exposure = { firstSeenAt: "2026-12-20T00:00:00.000Z", assistanceUsed: fals
 
 describe("compact practice index", () => {
   test("the editorial bank matches the inventory and every candidate can be selected in its route", () => {
-    expect(byId.size).toBe(353);
+    expect(byId.size).toBe(357);
     expect(packs.filter(pack => pack.id !== "FINAL").flatMap(pack => pack.registry.problems)
       .filter(node => node.availability === "available")).toHaveLength(313);
     expect(new Set(open.map(entry => entry.id)).size).toBe(216);

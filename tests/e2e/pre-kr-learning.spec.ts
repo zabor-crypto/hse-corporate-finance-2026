@@ -1,14 +1,15 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { content } from "../../src/runtime/t4-data";
-import { baseline, clone, readProgress, seedLegacyProgressBeforeBoot } from "./helpers";
+import { baseline, clone, openLessonPractice, readProgress, seedLegacyProgressBeforeBoot } from "./helpers";
 const go=async(page:import('@playwright/test').Page, route:string)=>{await page.goto(`./#/${route}`);await expect(page.locator('main h1').first()).toBeVisible();};
 
 test("early lesson, incorrect selection, relevant new L2, exact help return and independent navigation",async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await go(page,'learn/T4-01');
-  await expect(page.locator('a[href="#/practice/T4-L2-01"]')).toHaveCount(2);
-  await page.locator('a[href="#/practice/T4-C01"]').first().click();
+  const lessonContinuation = page.getByRole("region", { name: "Продолжение обучения" });
+  await expect(lessonContinuation.locator('a[href="#/practice/T4-L2-01"]')).toHaveCount(1);
+  await openLessonPractice(page, "T4-C01");
   const p=content.problems.find(p=>p.id==='T4-C01')!,wrong=p.options!.find(o=>!p.correctOptionIds!.includes(o.id))!;
   await page.getByLabel(wrong.label,{exact:true}).check();
   await page.getByRole('button',{name:'Проверить ответ',exact:false}).click();
@@ -58,7 +59,8 @@ test("specific A03 NPV error falls back to the relevant explanation when its ski
 });
 
 test("two early NPV/PI calculations and MPI explanation remain self-contained without premature IRR",async({page})=>{
-  await go(page,'learn/T4-02');await page.locator('a[href="#/practice/T4-L2-02"]').first().click();
+  await go(page,'learn/T4-02');
+  await openLessonPractice(page, "T4-L2-02");
   await expect(page.locator('.answer-stage')).toHaveCount(4);
   await expect(page.getByLabel(/IRR/)).toHaveCount(0);
   await page.locator('[id="T4-L2-02-pv-investments"]').fill('150');await page.locator('[id="T4-L2-02-pv-inflows"]').fill('180');

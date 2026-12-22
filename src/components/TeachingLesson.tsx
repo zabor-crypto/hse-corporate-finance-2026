@@ -1,3 +1,4 @@
+import { isCourseCheckPractice } from "../exam/lesson-flow";
 import { getProblemLabel } from "../pedagogy/problem-labels";
 import {useEffect,useState,useRef} from "react";
 import type {Lesson, LessonExample, LessonSection} from "../content/types";
@@ -5,6 +6,7 @@ import type {Progress} from "../storage/progress";
 import type {TeachingPath} from "../pedagogy/types";
 import {resolveTeachingExample} from "../pedagogy/selectors";
 import {courseProgram} from "../exam/course-program";
+import {directCfoWithAdvances} from "../exam/ready-t123-theory";
 import {getActivePack} from "../runtime";
 import {Link,Sources,publishedProblemContent} from "./Common";
 import {MathFormula} from "./Math";
@@ -53,6 +55,8 @@ export function CourseLessonBrief({ lessonId, principle, formula, example, illus
 export function TeachingLesson({lesson:l,path,anchor,data,update,course=false}:{lesson:Lesson;path:TeachingPath;anchor?:string;data:Progress;update:(fn:(p:Progress)=>Progress)=>void;course?:boolean}){
  const pack=getActivePack();const problems=publishedProblemContent();
  const enhancements=pack.config.lessonEnhancements?.[l.id];
+ const referenceSections = l.id === "T3-04" ? l.sections.map(section => section.id === "direct-cfo"
+   ? { ...section, paragraphs: [...directCfoWithAdvances, ...section.paragraphs.slice(1)] } : section) : l.sections;
  const compact = course && !anchor;
  const targetsReference=!!anchor&&(anchor===`reference-${l.id}`||path.referenceSectionIds.includes(anchor)
    ||l.sections.some(section=>section.id===anchor || section.formulaIds?.includes(anchor)));
@@ -105,7 +109,7 @@ export function TeachingLesson({lesson:l,path,anchor,data,update,course=false}:{
  useEffect(()=>{if(!referenceNavigation||!referenceOpen)return;const frame=requestAnimationFrame(()=>{referenceRef.current?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});referenceRef.current?.querySelector("summary")?.focus({preventScroll:true});});return()=>cancelAnimationFrame(frame);},[referenceNavigation]);
  const guidedIds = new Set(path.units.flatMap(unit => unit.practiceIds));
  const referencePractice = (l.practiceIds ?? []).flatMap(id => {
-   const problem = !guidedIds.has(id) ? problems.find(item => item.id === id) : undefined;
+   const problem = !isCourseCheckPractice(id) && !guidedIds.has(id) ? problems.find(item => item.id === id) : undefined;
    return problem ? [problem] : [];
  });
  const firstUnit=path.units[0];
@@ -123,13 +127,13 @@ export function TeachingLesson({lesson:l,path,anchor,data,update,course=false}:{
    <p><Link continuesReference to="learn/T2-02/T2-F-DDM">Модель Гордона: предпосылки и формула</Link></p>
  )}
  {unit.recall&&<div className="recall"><p>{unit.recall.question}</p><details><summary>Сверить рассуждение</summary><p>{unit.recall.answer}</p></details></div>}
- {!course && <div className="panel"><h3>Теперь измените условия</h3>{unit.practiceIds.filter(id=>problems.some(p=>p.id===id)).map(id=><p key={id}><Link to={`practice/${id}`}>{getProblemLabel(problems.find(p=>p.id===id) ?? {id, title:id})}</Link></p>)}</div>}
+ {!course && <div className="panel"><h3>Теперь измените условия</h3>{unit.practiceIds.filter(id=>!isCourseCheckPractice(id)&&problems.some(p=>p.id===id)).map(id=><p key={id}><Link to={`practice/${id}`}>{getProblemLabel(problems.find(p=>p.id===id) ?? {id, title:id})}</Link></p>)}</div>}
  </section>;})}
- <details ref={referenceRef} id={`reference-${l.id}`} style={{scrollMarginTop:100}} className="lesson-reference" open={referenceOpen} onToggle={e=>setReferenceOpen(e.currentTarget.open)}><summary>Полный разбор и справочник · все прежние разделы и примеры</summary>{referenceOpen&&<><p>Здесь сохранены подробные объяснения, дополнительные случаи и прежние адреса разделов. Это углубление основного маршрута.</p><p>{l.summary}</p><div className="mental-model"><span className="eyebrow">ПЕРВОНАЧАЛЬНАЯ ГЛАВНАЯ ИДЕЯ</span><p>{l.mentalModel}</p></div><nav aria-label="Разделы полного справочника">{l.sections.map(section=><p key={section.id}><Link to={`learn/${l.id}/${section.id}`}>{section.title}</Link></p>)}</nav><h2>Возможности полного раздела</h2><ul>{l.outcomes.map(x=><li key={x}>{x}</li>)}</ul>{enhancements?.beforeSections && <div data-lesson-enhancement>{enhancements.beforeSections}</div>}<LessonSections sections={l.sections} showInitialScenario/>{enhancements?.afterSections}
+ <details ref={referenceRef} id={`reference-${l.id}`} style={{scrollMarginTop:100}} className="lesson-reference" open={referenceOpen} onToggle={e=>setReferenceOpen(e.currentTarget.open)}><summary>Полный разбор и справочник · все прежние разделы и примеры</summary>{referenceOpen&&<><p>Здесь сохранены подробные объяснения, дополнительные случаи и прежние адреса разделов. Это углубление основного маршрута.</p><p>{l.summary}</p><div className="mental-model"><span className="eyebrow">ПЕРВОНАЧАЛЬНАЯ ГЛАВНАЯ ИДЕЯ</span><p>{l.mentalModel}</p></div><nav aria-label="Разделы полного справочника">{l.sections.map(section=><p key={section.id}><Link to={`learn/${l.id}/${section.id}`}>{section.title}</Link></p>)}</nav><h2>Возможности полного раздела</h2><ul>{l.outcomes.map(x=><li key={x}>{x}</li>)}</ul>{enhancements?.beforeSections && <div data-lesson-enhancement>{enhancements.beforeSections}</div>}<LessonSections sections={referenceSections} showInitialScenario/>{enhancements?.afterSections}
  {!course && referencePractice.length > 0 && <section aria-label="Задачи полного разбора"><h2>Самостоятельная практика по уроку</h2>
    <ul>{referencePractice.map(problem => <li key={problem.id}><Link to={`practice/${problem.id}`}>{getProblemLabel(problem)}</Link></li>)}</ul>
  </section>}</>}</details>
- <Sources refs={l.sourceRefs}/>{Object.keys(data.lessons).some(k=>k.startsWith(`${l.id}@`)&&k!==`${l.id}@${l.version}`)&&<p>Сохранена отметка чтения предыдущей версии; она остаётся в истории.</p>}<p>Отметка чтения относится к знакомству с уроком. Освоение проверяется при решении новой задачи.</p><div className="row"><button className={course ? "text-button" : "button"} onClick={()=>update(p=>({...p,lessons:{...p.lessons,[`${l.id}@${l.version}`]:new Date().toISOString()}}))}>{data.lessons[`${l.id}@${l.version}`]?"Прочитано · текущая версия":"Отметить прочитанным"}</button>{!course && path.nextLessonId&&<Link className="button outline" to={`learn/${path.nextLessonId}`}>Следующий механизм →</Link>}</div>
+ <Sources refs={l.sourceRefs}/>{Object.keys(data.lessons).some(k=>k.startsWith(`${l.id}@`)&&k!==`${l.id}@${l.version}`)&&<p>Сохранена отметка чтения предыдущей версии; она остаётся в истории.</p>}<p>Отметка чтения относится к знакомству с уроком. Освоение проверяется при решении новой задачи.</p><div className="row"><button className={course ? "text-button" : "button"} onClick={()=>update(p=>({...p,lessons:{...p.lessons,[`${l.id}@${l.version}`]:new Date().toISOString()}}))}>{data.lessons[`${l.id}@${l.version}`]?"Прочитано · текущая версия":"Отметить прочитанным"}</button></div>
  </article><aside className="toc"><span className="eyebrow">ОСНОВНОЙ МАРШРУТ</span>{path.units.map((unit,i)=><Link key={unit.id} to={`learn/${l.id}/path-${unit.id}`}><span>{i+1}</span>{unit.title}</Link>)}<button className="text-link" aria-expanded={referenceOpen} aria-controls={`reference-${l.id}`} onClick={openReference}>Открыть полный справочник</button><Link to="curriculum">Карта программы</Link></aside></div>
  </>;
  return <>

@@ -1,9 +1,11 @@
 import { useEffect } from "react";
-import { Link, publishedLessonContent } from "../components/Common";
-import { getActivePack } from "../runtime";
+import { Link, publishedLessonContent, publishedProblemContent } from "../components/Common";
+import { getActivePack, moduleIdFromRoute } from "../runtime";
 import { skillFormula } from "../exam/theory-links";
 import { examTopics } from "../exam/coverage";
-import { courseProgram } from "../exam/course-program";
+import { getTopicFlow, isCourseCheckPractice, resolvePracticeFlow } from "../exam/lesson-flow";
+import { practiceRoute, topicPracticeRoute } from "../pedagogy/practice-route";
+import { taskCount } from "../pedagogy/russian-count";
 import { nextPractice, practiceIndex, practiceIndicators } from "../exam/next-practice";
 import type { Progress } from "../storage/progress";
 
@@ -32,33 +34,40 @@ export function ExamHome({ data, anchor, begin }: { data: Progress; anchor?: str
   const next = nextPractice(practiceIndex, data);
   const indicator = practiceIndicators(practiceIndex, data);
   const unfinished = data.exam && !data.exam.finishedAt ? data.exam : null;
+  const savedModule = unfinished && moduleIdFromRoute("practice", unfinished.problemIds[0]);
+  const learningRoute = data.learningPath?.route;
+  const checkRoute = unfinished?.courseCheck && savedModule ? `exam/${savedModule}/course-check` : undefined;
   const savedPaperRoute = unfinished?.paper?.blueprint.id === "FINAL-DIAGNOSTIC" ? "exam/FINAL/diagnostic" :
-    unfinished?.paper?.blueprint.moduleIds.includes("FINAL") ? "exam/FINAL" : undefined;
-  const resume = data.learningPath?.route ?? savedPaperRoute ?? (next && (data.answers.length || next.reason === "draft") ? `practice/${next.id}` : null);
+    checkRoute ? learningRoute === `${checkRoute}/full` ? learningRoute : checkRoute :
+    savedModule ? `exam/${savedModule}` : undefined;
+  const resume = learningRoute && topicPracticeRoute(learningRoute) ? learningRoute : savedPaperRoute ?? learningRoute;
+  const alternate = resume === savedPaperRoute ? learningRoute : savedPaperRoute;
   const skill = examTopics.find(topic => topic.id === next?.skill.topic)?.skills.find(item => item.id === next?.skill.id);
   const reason = next?.reason === "draft" ? "Остался черновик." : next?.reason === "repair" ? "Можно проверить навык, в котором была ошибка." :
     next?.reason === "transfer" ? "Попробуйте применить навык в другой ситуации." : next?.reason === "repeat" ? "Доступные условия уже встречались." : "Доступна новая задача.";
   return <>
     <div className="page-heading compact"><div><h1>Подготовка к экзамену 28 декабря</h1>
       <p>Начните с первой темы или ответьте на шесть вопросов, чтобы выбрать тему для повторения.</p></div></div>
-    <nav className="row" aria-label="Маршрут подготовки">
+    <nav className="row exam-start-links" aria-label="Маршрут подготовки">
       {resume && <Link className="button" to={resume}>Продолжить</Link>}
-      <button type="button" className={resume ? "button outline" : "button"} onClick={() => {
-        begin("course", "review/T1");
-        location.hash = "#/review/T1";
-      }}>Начать с первой темы</button>
+      {alternate && alternate !== resume && <Link to={alternate}>
+        {alternate === savedPaperRoute ? "К незавершённой работе" : "Продолжить обучение"}
+      </Link>}
+      <Link to="review/T1/full" className={resume ? "button outline" : "button"}>Начать полный курс с T1</Link>
       <Link to="exam/FINAL/diagnostic" onClick={() => begin("diagnostic", "exam/FINAL/diagnostic")}>Найти слабые темы</Link>
       <Link to="exam/FINAL/variant-a">Пробник A</Link>
       <Link to="exam/FINAL/variant-b">Пробник B</Link>
     </nav>
-    {resume && <p>{data.learningPath?.scenario === "course" ?
-      `По порядку · ${examTopics.find(topic => data.learningPath?.step?.includes(`/${topic.id}`))?.title ?? "продолжение маршрута"}.` :
-      savedPaperRoute ? "Осталась незавершённая проверка." : reason}</p>}
+    {savedPaperRoute && <p>Осталась незавершённая работа.</p>}
+    <p>Короткий курс · 155 задач <button type="button" className="text-button" onClick={() => {
+      begin("course", "review/T1");
+      location.hash = "#/review/T1";
+    }}>Начать с первой темы</button></p>
     <h2 id="exam-topics" tabIndex={-1}>Учебник по темам</h2>
-    <TopicTiles enter={route => begin("course", route)} />
+    <TopicTiles />
     <section className="panel" aria-labelledby="weak">
       <h2 id="weak" tabIndex={-1}>Что повторить</h2>
-      {next && (data.answers.length > 0 || next.reason === "draft") && <><p>{reason}</p><Link to={`practice/${next.id}`}>{skill?.title ?? "Открыть задачу"}</Link></>}
+      {next && (data.answers.length > 0 || next.reason === "draft") && <><p>{reason}</p><Link to={practiceRoute(next.id, "mixed")}>{skill?.title ?? "Открыть задачу"}</Link></>}
       <p>{indicator.passed} из {indicator.objective} навыков с верным первым самостоятельным ответом без помощи.</p>
       <p>По последним ответам актуальных версий: {indicator.lastPassed} из {indicator.objective} навыков. Самопроверка текста: {indicator.selfReviewed} из {indicator.written}.</p>
       <div className="row"><Link to="practice/FINAL">Смешанная тренировка</Link><Link to="sheets/FINAL">Листы A4</Link></div>
@@ -66,10 +75,15 @@ export function ExamHome({ data, anchor, begin }: { data: Progress; anchor?: str
   </>;
 }
 
-export function ExamTopic({ id, anchor, course = false }: { id?: string; anchor?: string; course?: boolean }) {
+export function ExamTopic({ id, anchor, course = false, full = false, data }: {
+  id?: string;
+  anchor?: string;
+  course?: boolean;
+  full?: boolean;
+  data: Progress;
+}) {
   const topic = examTopics.find(item => item.id === id);
-  const plan = courseProgram.find(item => item.topic === id);
-  const checkIds = new Set<string>(plan?.check.map(([problemId]) => problemId));
+  const plan = id ? getTopicFlow(id) : undefined;
   useEffect(() => {
     if (anchor) document.getElementById(anchor)?.scrollIntoView();
   }, [id, anchor]);
@@ -80,7 +94,9 @@ export function ExamTopic({ id, anchor, course = false }: { id?: string; anchor?
     return `learn/${ref}`;
   };
   if (!topic) return <section className="panel"><h1>Выберите тему</h1><Link to="home/FINAL">К подготовке к экзамену</Link></section>;
-  const firstPractice = topic.skills.find(skill => skill.practice && !checkIds.has(skill.practice))?.practice;
+  const practice = plan && resolvePracticeFlow({ scope: topic.id, data, problems: publishedProblemContent() });
+  const firstLesson = plan?.lessons[0]?.id ?? pack.config.primaryLessonId;
+  const firstPractice = practice?.firstRemainingId;
   const reference = <>
     <section className="panel">
       <h2>Что проверить перед расчётом</h2>
@@ -91,13 +107,13 @@ export function ExamTopic({ id, anchor, course = false }: { id?: string; anchor?
     <section className="panel">
       <h2>Оглавление учебника</h2>
       <ul>{publishedLessonContent().map(lesson => <li key={lesson.id}>
-        <Link continuesReference to={`learn/${lesson.id}`}>{lesson.title}</Link>
+        <Link continuesReference to={`learn/${lesson.id}${full ? "/full" : ""}`}>{lesson.title}</Link>
       </li>)}</ul>
       <Link continuesReference to={`formulas/${topic.id}`}>Все карточки формул темы</Link>
     </section>
     <h2>Справочник по навыкам</h2>
     {topic.skills.map(skill => {
-      const practice = skill.practice && !checkIds.has(skill.practice) ? skill.practice : undefined;
+      const practice = skill.practice && !isCourseCheckPractice(skill.practice) ? skill.practice : undefined;
       return <section className="panel exam-skill" key={skill.id} id={skill.id}>
       <h3>{skill.title}</h3>
       <p><Link to={`sheets/FINAL/sheet-${skill.sheet}`}>Лист A4 №{skill.sheet}</Link></p>
@@ -116,7 +132,7 @@ export function ExamTopic({ id, anchor, course = false }: { id?: string; anchor?
     <div className="page-heading compact"><div><h1>{topic.title}</h1></div></div>
     {course ? <>
       <p>{topic.points[0]}</p>
-      {plan && <p>Уроков в теме: {plan.lessons.length}. Учебных задач: {plan.lessons.reduce((n, lesson) => n + lesson.practice.length, 0)}. В конце темы — проверка.</p>}
+      {plan && <p>Уроков в теме: {plan.lessons.length}. Учебных задач: {plan.lessons.reduce((n, lesson) => n + lesson.coreIds.length, 0)}. В конце темы — проверка.</p>}
       <p>Если тема новая, раскройте «Полный урок и пояснения» под кратким примером.</p>
       <details className="lesson-reference" open={anchor ? true : undefined}>
         <summary>Оглавление, формулы и справочник</summary>
@@ -124,10 +140,12 @@ export function ExamTopic({ id, anchor, course = false }: { id?: string; anchor?
       </details>
     </> : <>
       <div className="row textbook-entry">
-        <Link continuesReference className="button" to={`learn/${pack.config.primaryLessonId}`}>Открыть урок</Link>
-        {firstPractice && <Link to={`practice/${firstPractice}`}>Начать самостоятельную задачу</Link>}
+        <Link continuesReference className="button" to={`learn/${firstLesson}${full ? "/full" : ""}`}>{full ? "Начать урок" : "Открыть урок"}</Link>
+        {firstPractice && <Link to={practiceRoute(firstPractice, "topic")}>Все задания {topic.id} · {plan?.practiceIds.length}</Link>}
+        {plan && <Link to={`exam/${topic.id}/course-check${full ? "/full" : ""}`}>Проверка {topic.id} · {taskCount(plan.checkIds.length)}</Link>}
         <Link continuesReference to={`sheets/FINAL/sheet-${topic.skills[0].sheet}`}>Лист A4</Link>
       </div>
+      {practice && <p>Получены ответы на {practice.stats.submitted} из {practice.stats.total} учебных заданий темы.</p>}
       {reference}
     </>}
   </>;
@@ -161,7 +179,7 @@ export function MixedPractice({ data }: { data: Progress }) {
           next.reason === "repair" ? "Задание связано с навыком, в котором сохранён неполный результат." :
           next.reason === "repeat" ? "Это повтор уже встречавшегося метода." :
           "Эта задача ещё не открывалась и не решалась в текущей истории."}</p>
-        <Link className="button" to={`practice/${next.id}`}>Открыть задачу</Link>
+        <Link className="button" to={practiceRoute(next.id, "mixed")}>Открыть задачу</Link>
       </> : <p>Выберите тему из учебника.</p>}
     </section>
     <section className="panel">
@@ -169,7 +187,7 @@ export function MixedPractice({ data }: { data: Progress }) {
       <ul className="exam-training-list">
         {examTopics.map(topic => {
           const nextInTopic = nextPractice(practiceIndex, data, { topic: topic.id });
-          return nextInTopic && <li key={topic.id}><Link to={`practice/${nextInTopic.id}`}>{topic.title}</Link>
+          return nextInTopic && <li key={topic.id}><Link to={practiceRoute(nextInTopic.id, "mixed")}>{topic.title}</Link>
             {" · "}{nextInTopic.reason === "repeat" ? "повтор" : nextInTopic.reason === "draft" ? "продолжение" : "новая задача"}</li>;
         })}
       </ul>

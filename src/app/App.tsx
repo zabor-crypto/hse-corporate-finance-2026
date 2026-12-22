@@ -1,6 +1,7 @@
 import { courseAliases } from "../exam/course-program";
 import { afterStudyStep, coursePracticePosition, courseRoute, studyStep } from "../exam/course-path";
 import { ExamContents, ExamFormulaIndex, ExamHome, ExamTopic } from "../views/ExamStudy";
+import { diagnosticRoute, fullCourseRoute, practiceRoute, practiceRouteContext, studyPracticeRoute, topicPracticeRoute } from "../pedagogy/practice-route";
 import { isSupportContext, isSupportTransition } from "../pedagogy/return-context";
 import { StorageStatus } from "../components/StorageStatus";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -83,7 +84,7 @@ export default function App() {
   const initialRoute = useRef(route);
   const initialRestored = useRef(false);
   const referenceHop = useRef<string | null>(null);
-  const practicePosition = useRef<{ route: string; y: number; fieldId?: string } | null>(null);
+  const returnPosition = useRef<{ route: string; y: number; fieldId?: string } | null>(null);
   const [mobile, setMobile] = useState(false);
   const active = useActivePack();
   const [loadError, setLoadError] = useState("");
@@ -133,8 +134,8 @@ export default function App() {
       flushPendingDrafts("navigation");
       const nextRoute = location.hash.slice(2) || "home/FINAL";
       const context = getCurrent().returnContext;
-      practicePosition.current = context?.route === nextRoute && context.scrollY !== undefined &&
-        isSupportContext(context, routeRef.current) && nextRoute.startsWith("practice/")
+      returnPosition.current = context?.route === nextRoute && context.scrollY !== undefined &&
+        isSupportContext(context, routeRef.current)
         ? { route: nextRoute, y: context.scrollY, fieldId: context.fieldId }
         : null;
       const continuingReference = referenceHop.current === nextRoute && isSupportContext(context, routeRef.current);
@@ -149,9 +150,13 @@ export default function App() {
       const inSequence = nextStep === currentStep || nextStep === afterStudyStep(currentStep)?.route;
       const inReference = continuingReference || isSupportContext(context, nextRoute);
       const afterA = /^practice\/[^/]+\/after-a(?:-study)?$/.test(nextRoute);
-      if (path && (path.scenario === "course"
-        ? inSequence || inReference || afterA
-        : !(nextRoute === "home/FINAL" || nextRoute.startsWith("catalog/") || nextRoute === "curriculum"))) {
+      if (fullCourseRoute(nextRoute) || topicPracticeRoute(nextRoute)) {
+        update(state => ({ ...state, learningPath: { scenario: "course", route: nextRoute, step: nextRoute,
+          scroll: path?.route === nextRoute ? path.scroll ?? 0 : 0 } }));
+      } else if (diagnosticRoute(nextRoute)) {
+        update(state => ({ ...state, learningPath: { scenario: "diagnostic", route: nextRoute, scroll: 0 } }));
+      } else if (path && (path.scenario === "course"
+        ? inSequence || inReference || afterA : inReference)) {
         update(state => ({ ...state, learningPath: { ...path, route: nextRoute,
           ...(path.scenario === "course" && inSequence && !inReference ? { step: nextStep } : {}), scroll: 0 } }));
       }
@@ -177,6 +182,9 @@ export default function App() {
     const saved = getCurrent().learningPath;
     if (!initialRestored.current) {
       initialRestored.current = true;
+      if (route === initialRoute.current && topicPracticeRoute(route) && saved?.route !== route) {
+        update(state => ({ ...state, learningPath: { scenario: "course", route, step: route, scroll: 0 } }));
+      }
       if (saved?.route === initialRoute.current && saved.scroll) {
         requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, saved.scroll ?? 0)));
       }
@@ -224,6 +232,8 @@ export default function App() {
   const publishedModules = () =>
     curriculumRegistry.modules.filter((m) => m.availability === "available");
   const [section, id, anchor] = route.split("/");
+  const full = fullCourseRoute(route);
+  const practiceContext = practiceRouteContext(anchor);
   const doneLessons = readingProgress(data);
   const visibleLessons = publishedLessonContent();
   const modules = publishedModules().filter(
@@ -271,7 +281,7 @@ export default function App() {
   const support = (target: string, mode?: "practice" | "study" | "exam", fieldId?: string) => {
     flushPendingDrafts("navigation");
     saveReference(route.startsWith("practice/") && publishedProblemContent().some(p => p.id === route.split("/")[1])
-        ? {route: `practice/${routeId}${afterA ? "/after-a" : ""}${mode === "study" ? (afterA ? "-study" : "/study") : ""}`, problemId: routeId, targetRoute: target, scrollY: window.scrollY, ...(fieldId ? { fieldId } : {})} : null,
+        ? { route: practiceRoute(routeId, practiceContext, mode === "study"), problemId: routeId, targetRoute: target, scrollY: window.scrollY, ...(fieldId ? { fieldId } : {}) } : null,
     );
     location.hash = href(target);
   };
@@ -386,7 +396,7 @@ export default function App() {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           const link = event.target instanceof Element ? event.target.closest("a[data-continues-reference]") : null;
           const target = link?.getAttribute("href")?.slice(2);
-          if (target && /^(review|learn|formulas)\//.test(target) && target !== route
+          if (target && (/^(review|learn|formulas)\//.test(target) || /^sheets\/FINAL\/sheet-[1-3]$/.test(target)) && target !== route
             && isSupportContext(getCurrent().returnContext, route)) referenceHop.current = target;
         }}>
           <StorageStatus notice={notice} />
@@ -401,57 +411,67 @@ export default function App() {
             </button>
           )}
           {returnTo && (
-            <button
-              className="return-link"
-              onClick={() => {
-                location.hash = href(returnTo);
-              }}
-            >
-              <ArrowLeft size={16} />{" "}
-              {returnTo.startsWith("practice/")
-                ? "К заданию · продолжить с черновиком"
-                : returnTo.startsWith("exam")
-                  ? "К результату контрольной"
-                  : "Вернуться к предыдущему разделу"}
-            </button>
+            <>
+              <button
+                className="return-link"
+                onClick={() => {
+                  location.hash = href(returnTo);
+                }}
+              >
+                <ArrowLeft size={16} />{" "}
+                {returnTo === "exam/FINAL/variant-a"
+                  ? "К результату варианта A"
+                  : returnTo.startsWith("practice/")
+                    ? "К заданию · продолжить с черновиком"
+                    : returnTo.startsWith("exam")
+                      ? "К результату контрольной"
+                      : "Вернуться к предыдущему разделу"}
+              </button>
+              {returnTo === "exam/FINAL/variant-a" && <Link className="return-link" to="exam/FINAL/variant-b">К пробнику B</Link>}
+            </>
           )}
           <Suspense fallback={<p role="status">Загрузка страницы…</p>}>
             {section === "home" && (
               active.id === "FINAL" ? <ExamHome data={data} anchor={anchor} begin={begin} /> : <Home data={data} doneLessons={doneLessons} />
             )}
-            {section === "review" && (id === "FINAL" ? <ExamContents /> : <ExamTopic id={id} anchor={anchor} course={inCourse} />)}
+            {section === "review" && (id === "FINAL" ? <ExamContents /> : <ExamTopic id={id} anchor={full ? undefined : anchor} course={inCourse} full={full} data={data} />)}
             {section === "learn" && (
               <LessonView
                 key={id}
                 id={id ?? firstLesson?.id ?? ""}
-                anchor={anchor}
+                anchor={full ? undefined : anchor}
                 data={data}
                 update={update}
                 course={inCourse}
+                full={full}
               />
             )}
             {(section === "practice" || section === "catalog") && (
               <Practice
-                key={(id ?? "catalogue") + (anchor === "study" || anchor === "after-a-study" ? "/study" : "")}
-                initialMode={anchor === "study" || anchor === "after-a-study" ? "study" : "practice"}
+                key={(id ?? "catalogue") + (anchor ? `/${anchor}` : "")}
+                initialMode={studyPracticeRoute(anchor) ? "study" : "practice"}
+                context={practiceContext}
                 id={id}
                 data={data}
                 update={update}
                 support={support}
                 saveUpdate={updateAndSave}
-                returnScroll={practicePosition.current?.route === route ? practicePosition.current.y : undefined}
+                returnScroll={returnPosition.current?.route === route ? returnPosition.current.y : undefined}
                 courseNext={newCourseStep}
                 coursePosition={inCourse ? coursePracticePosition(courseRoute(route)) : undefined}
                 afterA={afterA}
-                returnField={practicePosition.current?.route === route ? practicePosition.current.fieldId : undefined}
+                returnField={returnPosition.current?.route === route ? returnPosition.current.fieldId : undefined}
                 {...{ catalog: section === "catalog", getCurrent }}
               />
             )}
             {section === "exam" && (
               <Exam
-                key={active.id + (anchor ? `/${anchor}` : "")}
+                key={active.id + (anchor ? `/${anchor}` : "") + (full ? "/full" : "")}
                 diagnostic={anchor === "diagnostic"}
                 courseCheck={anchor === "course-check"}
+                fullCourse={full}
+                returnScroll={returnPosition.current?.route === route ? returnPosition.current.y : undefined}
+                shortCourse={inCourse}
                 comprehensive={anchor === "comprehensive"}
                 preferredVariant={anchor === "variant-a" ? "a" : anchor === "variant-b" ? "b" : undefined}
                 data={data}

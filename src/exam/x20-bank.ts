@@ -1,6 +1,6 @@
 import type { Problem } from "../content/types";
 import type { ExamBlueprint, PaperSnapshot } from "../curriculum/types";
-import bankData from "./x20-bank.json";
+import bankData from "./x20-bank.json" with { type: "json" };
 
 interface X20ItemBase {
   id: string;

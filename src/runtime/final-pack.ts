@@ -61,6 +61,6 @@ pack.registry.blueprints.push(
 pack.config.blueprintIds = pack.registry.blueprints.map(item => item.id);
 pack.config.nearestAssessment = {
   title: "Экзамен 28 декабря", date: "28.12.2026", dateStatus: "OWNER_CONFIRMED",
-  note: "Число и способ заполнения листов A4, длительность, состав, калькулятор и Excel уточняются.",
+  note: "Подготовка с одним двусторонним листом A4. Длительность, состав, калькулятор и Excel уточняются.",
 };
 export default pack;

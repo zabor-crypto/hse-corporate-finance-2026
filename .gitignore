@@ -5,6 +5,7 @@ playwright-report/
 test-results/
 .DS_Store
 *.pdf
+!public/print/cflos-a4-v2.pdf
 .env*
 
 # Generated validation/download outputs are not public source.

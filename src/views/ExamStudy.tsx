@@ -6,6 +6,7 @@ import { examTopics } from "../exam/coverage";
 import { getTopicFlow, isCourseCheckPractice, resolvePracticeFlow } from "../exam/lesson-flow";
 import { practiceRoute, topicPracticeRoute } from "../pedagogy/practice-route";
 import { taskCount } from "../pedagogy/russian-count";
+import { x20ListRoute, x20RouteFromBlueprint } from "../exam/x20-route";
 import { nextPractice, practiceIndex, practiceIndicators } from "../exam/next-practice";
 import type { Progress } from "../storage/progress";
 
@@ -37,9 +38,9 @@ export function ExamHome({ data, anchor, begin }: { data: Progress; anchor?: str
   const savedModule = unfinished && moduleIdFromRoute("practice", unfinished.problemIds[0]);
   const learningRoute = data.learningPath?.route;
   const checkRoute = unfinished?.courseCheck && savedModule ? `exam/${savedModule}/course-check` : undefined;
-  const savedPaperRoute = unfinished?.paper?.blueprint.id === "FINAL-DIAGNOSTIC" ? "exam/FINAL/diagnostic" :
+  const savedPaperRoute = x20RouteFromBlueprint(unfinished?.paper?.blueprint.id) ?? (unfinished?.paper?.blueprint.id === "FINAL-DIAGNOSTIC" ? "exam/FINAL/diagnostic" :
     checkRoute ? learningRoute === `${checkRoute}/full` ? learningRoute : checkRoute :
-    savedModule ? `exam/${savedModule}` : undefined;
+    savedModule ? `exam/${savedModule}` : undefined);
   const resume = learningRoute && topicPracticeRoute(learningRoute) ? learningRoute : savedPaperRoute ?? learningRoute;
   const alternate = resume === savedPaperRoute ? learningRoute : savedPaperRoute;
   const skill = examTopics.find(topic => topic.id === next?.skill.topic)?.skills.find(item => item.id === next?.skill.id);
@@ -57,6 +58,7 @@ export function ExamHome({ data, anchor, begin }: { data: Progress; anchor?: str
       <Link to="exam/FINAL/diagnostic" onClick={() => begin("diagnostic", "exam/FINAL/diagnostic")}>Найти слабые темы</Link>
       <Link to="exam/FINAL/variant-a">Пробник A</Link>
       <Link to="exam/FINAL/variant-b">Пробник B</Link>
+      <Link to={x20ListRoute}>Экзаменационные варианты · 10 × 20</Link>
     </nav>
     {savedPaperRoute && <p>Осталась незавершённая работа.</p>}
     <p>Короткий курс · 155 задач <button type="button" className="text-button" onClick={() => {
@@ -156,7 +158,7 @@ export function ExamFormulaIndex({ id }: { id: string }) {
   const topics = id === "FINAL" ? examTopics : examTopics.filter(topic => topic.id === id);
   return <>
     <div className="page-heading compact"><div><h1>Формулы и условия применения</h1>
-      <p>Номера соответствуют трём учебным листам A4.</p></div></div>
+      <p>Номера соответствуют расширенному учебному справочнику.</p></div></div>
     {topics.map(topic => <section className="panel" key={topic.id}>
       <h2>{topic.title}</h2>
       <ul>{topic.skills.map(skill => <li key={skill.id}>

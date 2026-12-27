@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { exerciseX20Paper } from "./x20-helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { problems } from "../../src/content";
 import {
@@ -18,6 +19,10 @@ import {
 } from "./helpers";
 test.beforeEach(async ({ page }) => startIsolated(page));
 test.afterEach(async ({ page }) => assertNoPageErrors(page));
+test("Safari-like WebKit completes and restores X20 variant 10", async ({page}) => {
+  test.setTimeout(120_000);
+  await exerciseX20Paper(page, "10", true);
+});
 test("Safari-like WebKit mobile renders liquidity math and readable lesson", async ({
   page,
 }, info) => {

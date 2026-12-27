@@ -11,8 +11,12 @@ export type UnitId =
   | "ratio-fraction"
   | "ratio-percent"
   | "day"
-  | "year";
-export type Dimension = "money" | "rate" | "rate-difference" | "ratio" | "time" | "year-time";
+  | "year"
+  | "dimensionless"
+  | "piece"
+  | "million-shares";
+export type Dimension = "money" | "rate" | "rate-difference" | "ratio" | "time" | "year-time" |
+  "dimensionless" | "count" | "share-count";
 export const units: Record<
   UnitId,
   { label: string; dimension: Dimension; factor: number }
@@ -41,6 +45,9 @@ export const units: Record<
   "ratio-percent": { label: "% отношения", dimension: "ratio", factor: 0.01 },
   day: { label: "дни", dimension: "time", factor: 1 },
   year: { label: "лет", dimension: "year-time", factor: 1 },
+  dimensionless: { label: "безразм.", dimension: "dimensionless", factor: 1 },
+  piece: { label: "шт.", dimension: "count", factor: 1 },
+  "million-shares": { label: "млн акций", dimension: "share-count", factor: 1 },
 };
 const aliases: Record<string, UnitId> = {
   "млн ₽": "million-rub",
@@ -57,10 +64,14 @@ const aliases: Record<string, UnitId> = {
   дней: "day",
   день: "day",
   days: "day",
+  "дн.": "day",
   год: "year",
   года: "year",
   лет: "year",
   years: "year",
+  "безразм.": "dimensionless",
+  "шт.": "piece",
+  "млн акций": "million-shares",
 };
 export interface UnitPolicy {
   displayUnit: string;
@@ -86,7 +97,7 @@ export function unitPolicy(referenceLabel: string): UnitPolicy {
           ? "percentage-point"
           : dimension === "ratio"
             ? "multiple"
-            : dimension === "year-time" ? "year" : "day";
+            : dimension === "year-time" ? "year" : dimension === "time" ? "day" : referenceUnit;
   return {
     displayUnit: referenceLabel,
     referenceUnit,
@@ -101,7 +112,10 @@ export function unitPolicy(referenceLabel: string): UnitPolicy {
             ? "500 тыс. ₽ = 0,5 млн ₽. Число и выбранная единица проверяются вместе."
             : dimension === "ratio"
               ? "Отношение в долях и кратность имеют одинаковый масштаб; 0,2 раза = 20% отношения. Процент ставки — другая величина."
-              : dimension === "year-time" ? "Периоды проекта выражены в годах. Дни не пересчитываются в годы без календарного соглашения." : "Все периоды цикла выражены в днях.",
+              : dimension === "year-time" ? "Периоды проекта выражены в годах. Дни не пересчитываются в годы без календарного соглашения."
+                : dimension === "time" ? "Все периоды цикла выражены в днях."
+                  : dimension === "count" ? "Число штук укажите целым числом."
+                    : "Ответ укажите в единице поля.",
   };
 }
 export interface UnitGrade extends GradeResult {
@@ -158,6 +172,10 @@ export function gradeWithUnits(input: {
   const actual = value * units[id].factor;
   if (!Number.isFinite(actual))
     return result("INVALID_NUMBER", null, "INVALID");
+  if (id === "piece") {
+    if (!Number.isSafeInteger(value)) return result("INVALID_NUMBER", null, "ASSESSED");
+    return result(actual === canonicalExpected ? null : "VALUE", actual, "ASSESSED");
+  }
   const cushion =
     Number.EPSILON *
     Math.max(1, Math.abs(actual), Math.abs(canonicalExpected)) *

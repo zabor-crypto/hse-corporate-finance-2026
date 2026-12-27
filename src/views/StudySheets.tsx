@@ -13,8 +13,11 @@ export function StudySheets({ anchor }: { anchor?: string }) {
     <header className="sheets-controls">
       <Link to="home/FINAL">К учебнику</Link>
       <h1>Рабочие листы A4</h1>
-      <p>Три авторских справочных листа: формулы, обозначения и границы применения. Разрешённое число листов и правила экзамена уточняются.</p>
-      <button className="button" onClick={() => window.print()}>Печать или сохранение PDF</button>
+      <p>Расширенный авторский справочник для повторения · три страницы.</p>
+      <p><a className="button" href={`${import.meta.env.BASE_URL}print/cflos-a4-v2.pdf`} target="_blank" rel="noopener">Формулы для печати · один лист A4, две стороны</a></p>
+      <p><small>Авторский лист CFLOS · лицензия <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Формат экзамена основан на сведениях студента.</small></p>
+      <p><small>Уточнение к формулам дефолта в блоке 06: под F понимается весь обещанный платёж. Для погашаемой купонной облигации подставьте сумму номинала и последнего купона.</small></p>
+      <button className="button outline" onClick={() => window.print()}>Печать или сохранение PDF</button>
       <nav aria-label="Выбрать рабочий лист" className="sheet-picker">{studySheets.map(s=><Link key={s.id} to={`sheets/FINAL/sheet-${s.id}`}>Лист {s.id} · {s.title}</Link>)}</nav>
     </header>
     {studySheets.map(sheet=><article className="study-sheet panel" id={`sheet-${sheet.id}`} key={sheet.id}>

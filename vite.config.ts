@@ -37,6 +37,7 @@ try {
         "--untracked-files=all",
         "--",
         "src",
+        "public",
         "scripts",
         "tests",
         ".github",

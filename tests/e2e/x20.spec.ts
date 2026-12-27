@@ -72,6 +72,9 @@ test("X20 scoring retains the 18 denominator for blanks, wrong selections, parti
   expect(records.reduce((sum, record) => sum + record.score, 0)).toBe(1.5);
   await expect(page.getByRole("main")).toContainText(/1,5\s*(?:из|\/)\s*18/);
   expect(state.answers.length).toBe(60);
+  await page.goto("#/progress");
+  await expect(page.getByRole("link", { name: "Ошибки экзаменационных вариантов · к сохранённым разборам" })).toBeVisible();
+  await expect(page.locator('a[href^="#/practice/FINAL-X20-"]')).toHaveCount(0);
 });
 
 test("X20 imports preserve old 1000 attempts and dedicated session identity", async ({ page }) => {
@@ -96,4 +99,56 @@ test("X20 imports preserve old 1000 attempts and dedicated session identity", as
   await expect.poll(async () => (await readProgress(page))?.exam?.id).toBe(session.id);
   await expect(page.locator(`input[name="${q.id}"]:checked`)).toHaveCount(2);
   expect((await readProgress(page))!.answers).toEqual(profile.answers);
+});
+
+test("X20 zero and both tolerance boundaries are graded independently", async ({ page }) => {
+  const touch = Boolean(test.info().project.use.hasTouch);
+  const paper = x20Paper("08")!;
+  await startX20(page, "08", touch);
+  const zero = paper.problems.find(p => p.id === "FINAL-X20-08-14")!;
+  const atBoundary = paper.problems.find(p => p.id === "FINAL-X20-08-20")!;
+  const outside = paper.problems.find(p => p.id === "FINAL-X20-08-11")!;
+  await activate(page, ask(page, zero.x20.number), touch);
+  await fillX20Stage(page, zero, zero.stages[1], "0");
+  await activate(page, ask(page, atBoundary.x20.number), touch);
+  await fillX20Stage(page, atBoundary, atBoundary.stages[0], "0,005");
+  await activate(page, ask(page, outside.x20.number), touch);
+  await fillX20Stage(page, outside, outside.stages[0], (outside.stages[0].expected + 0.005001).toFixed(8));
+  await submitX20(page, touch);
+  const state = (await readProgress(page))!;
+  const result = (id: string, field: string) => state.answers.find(a => a.problemId === id)!.stageResults.find(s => s.id === field)?.correct;
+  expect(result(zero.id, zero.stages[1].id)).toBe(true);
+  expect(result(atBoundary.id, atBoundary.stages[0].id)).toBe(true);
+  expect(result(outside.id, outside.stages[0].id)).toBe(false);
+});
+
+test("X20 switching restores a previous A draft and returns from theory to the exact result", async ({ page }) => {
+  test.setTimeout(90_000);
+  const touch = Boolean(test.info().project.use.hasTouch);
+  await page.goto("#/exam/FINAL/variant-a");
+  await activate(page, page.getByRole("button", { name: "Начать вариант A", exact: true }), touch);
+  const field = page.locator("main .answer-stage input[inputmode=decimal]").first();
+  await field.fill("123,45");
+  const oldId = (await readProgress(page))!.exam!.id;
+  await startX20(page, "01", touch);
+  const x20Id = (await readProgress(page))!.exam!.id;
+  const problem = x20Paper("01")!.problems.find(p => p.stages.length > 1)!;
+  await activate(page, ask(page, problem.x20.number), touch);
+  await fillX20Stage(page, problem, problem.stages[0], "99");
+  await startX20(page, "02", touch);
+  await page.goto("#/exam/FINAL/variant-a");
+  await activate(page, page.getByRole("button", { name: "Сохранить текущую и открыть сохранённую работу", exact: true }), touch);
+  await expect(field).toHaveValue("123,45");
+  expect((await readProgress(page))!.exam?.id).toBe(oldId);
+  await page.goto("#/exam/FINAL/x20/01");
+  await expect.poll(async () => (await readProgress(page))?.exam?.id).toBe(x20Id);
+  await expect(page.locator(`[id="${problem.id}-${problem.stages[0].id}"]`)).toHaveValue("99");
+  await submitX20(page, touch);
+  await activate(page, ask(page, problem.x20.number), touch);
+  await activate(page, page.getByRole("link", { name: "К уроку для разбора" }), touch);
+  await expect(page).toHaveURL(new RegExp(`#/learn/${problem.lessonId}$`));
+  await activate(page, page.getByRole("button", { name: "К результату контрольной" }), touch);
+  await expect(page).toHaveURL(/#\/exam\/FINAL\/x20\/01$/);
+  await expect(ask(page, problem.x20.number)).toHaveAttribute("aria-current", "step");
+  await expect.poll(async () => (await readProgress(page))?.exam?.id).toBe(x20Id);
 });

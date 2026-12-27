@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Problem } from "../../content/types";
 import type { AnswerRecord, Draft, ExamSession, Progress } from "../../storage/progress";
 import { Link } from "../../components/Common";
@@ -146,6 +146,9 @@ function Navigation({ states, index, move, count }: {
 function X20Active({ paper, session, data, update, saveUpdate, getCurrent, returnScroll }: Omit<Props,"number"> & {paper: X20Paper; session: ExamSession}) {
   const [confirmation, setConfirmation] = useState<ReturnType<typeof x20ProgressCounts> | null>(null);
   const [pending, setPending] = useState<{key: string; draft: Draft} | null>(null);
+  const [submissionState, setSubmissionState] = useState<"idle" | "saving" | "error">("idle");
+  const [submissionError, setSubmissionError] = useState("");
+  const writing = useRef(false);
   const index = Math.min(session.questionIndex ?? 0, session.problemIds.length - 1);
   const p = paper.problems[index];
   const compatible = compatibleX20Session(session, paper);
@@ -175,6 +178,45 @@ function X20Active({ paper, session, data, update, saveUpdate, getCurrent, retur
     journalExamPosition(session.id, position);
     update(data => data.exam?.id === session.id ? { ...data, exam: { ...data.exam, questionIndex: position } } : data);
   };
+  const submit = () => {
+    if (writing.current) return;
+    if (!saveUpdate) {
+      setSubmissionError("Постоянное хранилище недоступно. Экспортируйте прогресс и повторите сохранение.");
+      setSubmissionState("error");
+      return;
+    }
+    flushPendingDrafts("grade");
+    writing.current = true;
+    setSubmissionState("saving");
+    setSubmissionError("");
+    setConfirmation(null);
+    setPending(null);
+    const stamp = new Date().toISOString();
+    // updateAndSave immediately updates the in-memory profile. Keep the result
+    // behind this acknowledgement until the corresponding transaction succeeds.
+    void saveUpdate(state => {
+      if (state.exam?.id !== session.id) throw new Error("Текущая работа изменилась. Откройте сохранённую сессию.");
+      if (state.exam.finishedAt) return state; // Retry the same write after an acknowledgement failure.
+      const completed = submitX20Session(state,paper,session.id,stamp);
+      if (!completed.exam?.finishedAt) throw new Error("Не удалось согласовать записи работы. Экспортируйте прогресс.");
+      return completed;
+    }).then(() => {
+      writing.current = false;
+      setSubmissionState("idle");
+    }, error => {
+      writing.current = false;
+      setSubmissionError(error instanceof Error ? error.message : "Запись не завершена.");
+      setSubmissionState("error");
+    });
+  };
+  if (submissionState !== "idle") return <section className="panel">
+    <h1>{paper.title} · сдача работы</h1>
+    {submissionState === "saving" ? <p role="status">Сохраняется результат. Дождитесь подтверждения записи.</p> : <>
+      <p role="alert">Сохранение результата не подтверждено. {submissionError}</p>
+      <button type="button" className="button" onClick={submit}>Повторить сохранение результата</button>
+      <p><Link to="progress/FINAL">Экспортировать прогресс</Link></p>
+    </>}
+  </section>;
   if (session.finishedAt) return <Result {...{paper,session,data,update,saveUpdate,index,move}}/>;
   if (!compatible || !p) return <section className="panel">
     <h1>Состав {paper.title.toLowerCase()} обновился</h1>
@@ -192,13 +234,7 @@ function X20Active({ paper, session, data, update, saveUpdate, getCurrent, retur
     if (current.exam?.id !== session.id || current.exam.finishedAt) return;
     setConfirmation(x20ProgressCounts(session, paper, current));
   };
-  const submit = () => {
-    flushPendingDrafts("grade");
-    const stamp = new Date().toISOString();
-    update(state => submitX20Session(state, paper, session.id, stamp));
-    setConfirmation(null);
-    setPending(null);
-  };
+
   return <>
     <div className="eyebrow">ЭКЗАМЕНАЦИОННЫЕ ВАРИАНТЫ / {numberFor(paper)} / ВОПРОС {index+1} ИЗ 20</div>
     <div className="x20-top">

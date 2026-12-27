@@ -4,6 +4,7 @@ import { getActivePack } from "../runtime";
 import { buildErrorLog, targetedRetest } from "../curriculum/errors";
 import { Link } from "./Common";
 import { getProblemLabel } from "../pedagogy/problem-labels";
+import { isX20ProblemId, x20ListRoute } from "../exam/x20-route";
 const categories = {
   concept: "Понятие",
   sign: "Знак",
@@ -19,13 +20,17 @@ export function ErrorLog({
   data: Progress;
   update: (fn: (p: Progress) => Progress) => void;
 }) {
-  const errors = buildErrorLog(data, getActivePack().registry);
+  const allErrors = buildErrorLog(data, getActivePack().registry);
+  const errors = allErrors.filter(item => !isX20ProblemId(item.problemId));
+  const examErrors = allErrors.length - errors.length;
+  const examLink = examErrors > 0 && <p><Link to={x20ListRoute}>Ошибки экзаменационных вариантов · к сохранённым разборам</Link></p>;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [tags, setTags] = useState<Record<string, keyof typeof categories>>({});
   if (!errors.length)
     return (
       <section className="panel">
         <h2>Журнал ошибок</h2>
+        {examLink}
         <p>
           Проверенных ошибочных ответов пока нет. После попытки здесь появятся
           наблюдаемые расхождения и следующий шаг: фрагмент урока или подходящее задание.
@@ -35,6 +40,7 @@ export function ErrorLog({
   return (
     <section className="panel">
       <h2>Журнал ошибок и повторная проверка</h2>
+      {examLink}
       <p>
         Сначала разберите расхождение, затем попробуйте другой подходящий случай. Ваша отметка причины не меняет исходный балл. Показаны последние {Math.min(20, errors.length)} из {errors.length} проверенных шагов.
       </p>

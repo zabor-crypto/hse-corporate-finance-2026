@@ -20,6 +20,9 @@ export const coursePacks: ModulePack[] = [t1, t2, t3, t4, t5, t6, final];
 const supplements = [investmentSupplements, readyT123Sections, readyT456Sections];
 
 export function courseTargetExists(href: string) {
+  if (href.startsWith("#/exam/FINAL/x20")) {
+    return /^#\/exam\/FINAL\/x20(?:\/(?:0[1-9]|10))?$/.test(href);
+  }
   const [page, rawId, anchor, extra, overflow] = href.slice(2).split("/");
   if (overflow || (extra && !(page === "exam" && /^T[1-6]$/.test(rawId) && anchor === "course-check" && extra === "full"))) return false;
   const id = page === "practice" ? courseAliases[rawId] ?? rawId : rawId;
@@ -63,7 +66,7 @@ export function courseTargetExists(href: string) {
 export async function assertCourseTarget(page: Page, path: string) {
   const normalized = path.startsWith("#/") ? path : `#/${path.replace(/^\/+/, "")}`;
   expect(courseTargetExists(normalized), `Unknown course target ${normalized}`).toBe(true);
-  const [kind, rawId, anchor] = normalized.slice(2).split("/");
+  const [kind, rawId, anchor, extra] = normalized.slice(2).split("/");
   const id = kind === "practice" ? courseAliases[rawId] ?? rawId : rawId;
   let pack = coursePacks.find(p => p.id === id) ?? coursePacks.find(p =>
     p.content.lessons.some(lesson => lesson.id === id) ||
@@ -115,6 +118,18 @@ export async function assertCourseTarget(page: Page, path: string) {
   }
 
   if (kind === "exam") {
+    if (id === "FINAL" && anchor === "x20") {
+      if (extra) {
+        await expect(heading).toHaveText(new RegExp(`^Вариант ${extra}( · (разбор|сдача работы))?$`));
+      } else {
+        await expect(heading).toHaveText("Экзаменационные варианты");
+        for (let index = 1; index <= 10; index++) {
+          const number = String(index).padStart(2, "0");
+          await expect(page.locator(`main a[href="#/exam/FINAL/x20/${number}"]`).first()).toBeVisible();
+        }
+      }
+      return;
+    }
     await expect(heading).toHaveText(
       /^(Тренировочные работы|Сохранена контрольная другой темы|Задания обновились|Числа и выбор вариантов: \d+%|Задание \d+|Выберите пробный экзамен|Короткая диагностика|Сохранена другая экзаменационная сессия|Проверка по теме|Комплексная проверка|Пробный экзамен [AB].*)$/,
     );

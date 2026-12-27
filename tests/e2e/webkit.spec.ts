@@ -21,6 +21,9 @@ test.beforeEach(async ({ page }) => startIsolated(page));
 test.afterEach(async ({ page }) => assertNoPageErrors(page));
 test("Safari-like WebKit completes and restores X20 variant 10", async ({page}) => {
   test.setTimeout(120_000);
+  await page.goto("#/exam/FINAL/x20");
+  await expect(page.getByRole("heading", { name: "Экзаменационные варианты" })).toBeVisible();
+  await noPageOverflow(page);
   await exerciseX20Paper(page, "10", true);
 });
 test("Safari-like WebKit mobile renders liquidity math and readable lesson", async ({

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { x20Papers, x20Paper } from "../../src/exam/x20-bank";
-import { assertNoPageErrors, baseline, clone, exportProgress, importProgress, readProgress, startIsolated } from "./helpers";
+import { assertNoPageErrors, baseline, clone, exportProgress, importProgress, noPageOverflow, readProgress, startIsolated } from "./helpers";
 import { activate, ask, chooseX20, exerciseX20Paper, fillX20Stage, startX20, submitX20 } from "./x20-helpers";
 
 test.beforeEach(async ({ page }) => startIsolated(page));
@@ -17,6 +17,7 @@ test("X20 list, direct addresses, print sheet and unknown variant", async ({ pag
   await page.goto("#/exam/FINAL/x20");
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Экзаменационные варианты" })).toBeVisible();
+  await noPageOverflow(page);
   for (const paper of x20Papers) {
     await expect(main.locator(`a[href="#/exam/FINAL/x20/${paper.id.slice(-2)}"]`).first()).toBeVisible();
   }

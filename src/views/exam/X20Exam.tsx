@@ -54,7 +54,7 @@ function StateNotice({ session, paper, data }: {session: ExamSession; paper: X20
 function X20List({ data, update }: Pick<Props, "data" | "update">) {
   const [repeat, setRepeat] = useState<string | null>(null);
   return <>
-    <h1>Экзаменационные варианты</h1>
+    <h1 className="x20-list-heading">Экзаменационные варианты</h1>
     <p>10 вариантов по 20 заданий · 10 вопросов по теории и 10 расчётных задач</p>
     <p>Тренировочные материалы. Формат основан на сведениях студента; два открытых вопроса проверяются по рубрике.</p>
     <p>Можно продолжить любую сохранённую работу. При переключении вариантов черновики сохраняются.</p>

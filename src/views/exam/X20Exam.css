@@ -1,4 +1,8 @@
 .x20-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 1rem; }
+.x20-list-heading { max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .x20-list-heading { font-size: clamp(1.65rem, 7vw, 2.25rem); }
+}
 .x20-list-card { margin: 0; }
 .x20-list-card h2 { margin-top: 0; }
 .x20-list-card .button { white-space: normal; }

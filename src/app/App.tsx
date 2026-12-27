@@ -57,6 +57,7 @@ const Formulas = lazy(() =>
 const Exam = lazy(() =>
   import("../views/Exam").then((m) => ({ default: m.Exam })),
 );
+const X20Exam = lazy(() => import("../views/exam/X20Exam"));
 const Curriculum = lazy(() =>
   import("../views/Curriculum").then((m) => ({ default: m.Curriculum })),
 );
@@ -232,6 +233,8 @@ export default function App() {
   const publishedModules = () =>
     curriculumRegistry.modules.filter((m) => m.availability === "available");
   const [section, id, anchor] = route.split("/");
+  const x20 = section === "exam" && id === "FINAL" && anchor === "x20";
+  const x20Number = route.split("/").slice(3).join("/") || undefined;
   const full = fullCourseRoute(route);
   const practiceContext = practiceRouteContext(anchor);
   const doneLessons = readingProgress(data);
@@ -464,7 +467,16 @@ export default function App() {
                 {...{ catalog: section === "catalog", getCurrent }}
               />
             )}
-            {section === "exam" && (
+            {x20 && <X20Exam
+              key={route}
+              number={x20Number}
+              data={data}
+              update={update}
+              getCurrent={getCurrent}
+              saveUpdate={updateAndSave}
+              returnScroll={returnPosition.current?.route === route ? returnPosition.current.y : undefined}
+            />}
+            {section === "exam" && !x20 && (
               <Exam
                 key={active.id + (anchor ? `/${anchor}` : "") + (full ? "/full" : "")}
                 diagnostic={anchor === "diagnostic"}

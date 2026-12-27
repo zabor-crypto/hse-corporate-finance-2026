@@ -23,6 +23,7 @@ import { QuestionFields, ProblemContext, Feedback, Workpad } from "../components
 import { getActivePack, moduleIdFromRoute } from "../runtime";
 import { useEditableDraft, flushPendingDrafts } from "../storage/useEditableDraft";
 import { journalExamPosition, journalReturnContext } from "../storage/draftJournal";
+import { x20ListRoute, x20RouteFromBlueprint } from "../exam/x20-route";
 
 const diagnosticId = "FINAL-DIAGNOSTIC";
 const integratedId = "FINAL-FINALS-REHEARSAL-V2";
@@ -40,6 +41,8 @@ const practiceByAStage: Record<string, Record<string, readonly string[]>> = {
 };
 
 function examRoute(session: ExamSession) {
+  const x20Route = x20RouteFromBlueprint(session.paper?.blueprint.id);
+  if (x20Route) return x20Route;
   const module = moduleIdFromRoute("practice", session.problemIds[0]);
   if (session.courseCheck) return `exam/${module}/course-check`;
   const paperId = session.paper?.blueprint.id;
@@ -174,6 +177,7 @@ export function Exam({
       bank.some((p) => session.versions[p.id] !== p.version));
   const matchesRoute = session && (requestedRoute ? examRoute(session) === requestedRoute :
     moduleIdFromRoute("practice", session.problemIds[0]) === pack.id &&
+    !x20RouteFromBlueprint(session.paper?.blueprint.id) &&
     (!isFinal || session.paper?.blueprint.id !== diagnosticId));
   const savedRoute = session ? examRoute(session) : null;
   const freshPolicy=pack.config.freshPaper;
@@ -351,11 +355,25 @@ export function Exam({
   const currentFormA = publishedBlueprints.find(form => form.id === variantIds.a);
   const originalFormA = publishedBlueprints.find(form => form.id === "FINAL-READY-A");
   const originalOverlap = originalFormA && currentFormA ? fixedAssessmentOverlap(originalFormA, currentFormA) : undefined;
+  if (session && isFinal && x20RouteFromBlueprint(session.paper?.blueprint.id)) return <section className="panel">
+    <h1>Экзаменационные варианты</h1>
+    <p>Состав, ответы и черновики сохранены.</p>
+    <p><Link className="button" to={examRoute(session)}>Открыть сохранённую работу</Link></p>
+    <p><Link to={x20ListRoute}>Все экзаменационные варианты · 10 × 20</Link></p>
+    <p><Link to="exam/FINAL/variant-a">Пробник A</Link>{" · "}<Link to="exam/FINAL/variant-b">Пробник B</Link></p>
+    <button className="button outline" onClick={() => {
+      flushPendingDrafts("navigation");
+      update(x => x.exam ? {...x, exam:null, archives:[...x.archives, {kind:"exam-session",session:x.exam}]} : x);
+    }}>Сохранить в архив и открыть прежние варианты</button>
+  </section>;
   if (!session) return <>
     <div className="eyebrow">САМОСТОЯТЕЛЬНАЯ ПРОВЕРКА · {pack.id}</div><h1>{isFinal ? diagnostic ? "Короткая диагностика" : "Выберите пробный экзамен" : "Тренировочные работы"}</h1>
     <section className="exam-intro"><h2>{pack.config.nearestAssessment.title}</h2>
       <p>{isFinal ? "Авторская тренировка, формат экзамена уточняется. Ответы и объяснения откроются после сдачи." : "Авторская тренировка, не официальный формат контрольной. Ответы и объяснения откроются после завершения."}</p>
-      {isFinal && !diagnostic && <p>Репетиция с A4: возьмите три учебных листа отдельно. Когда понадобится формула, отметьте в черновике номер найденного листа и время поиска. После сдачи сравните запись с номером листа в разборе.</p>}
+      {isFinal && !diagnostic && <>
+        <p><Link className="button" to={x20ListRoute}>Экзаменационные варианты · 10 × 20</Link></p>
+        <p>Для репетиции распечатайте один лист A4 с двух сторон. Развёрнутый справочник доступен для повторения.</p>
+      </>}
       <div className="exam-settings">
         <SeedContainer className="exam-seed-field">
           {isReadyExam && <summary>Настройки сборки · номер набора</summary>}
@@ -470,6 +488,7 @@ export function Exam({
             record.assessmentContext.seenBefore === false && record.assessmentContext.firstIndependentAttempt).length}.</p>
           {mistake && <p>Разберите отмеченные ниже ошибки.</p>}
           {courseNext && <Link className="button" to={courseNext.route} courseNext>{courseNext.label}</Link>}
+          {pack.id === "T6" && <p><Link to={x20ListRoute}>Экзаменационные варианты · 10 × 20</Link></p>}
         </section>}
         {comprehensive && <p><Link className="button" to="exam/FINAL/variant-a" courseNext>К пробнику A</Link></p>}
         {session.paper?.blueprint.id === diagnosticId && <section className="panel">
@@ -506,6 +525,7 @@ export function Exam({
           {showChoiceSolution && <p><button type="button" className="button" onClick={choiceSolution}>Разобрать все утверждения</button></p>}
           <p><Link className={afterA || showChoiceSolution ? "button outline" : "button"} to="exam/FINAL/variant-b">Перейти к варианту B</Link></p>
         </section>}
+        {isFinal && !isVariantA && !diagnostic && <p><Link to={x20ListRoute}>Экзаменационные варианты · 10 × 20</Link></p>}
         {error && <p role="alert">{error}</p>}
         <div className="panel">
           {records.map((r) => {

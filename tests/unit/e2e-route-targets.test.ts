@@ -26,6 +26,13 @@ it("route evidence rejects unknown IDs before consulting any browser DOM", async
       true,
     );
   }
+  expect(courseTargetExists("#/exam/FINAL/x20")).toBe(true);
+  for (let index = 1; index <= 10; index++) {
+    const number = String(index).padStart(2, "0");
+    expect(courseTargetExists(`#/exam/FINAL/x20/${number}`)).toBe(true);
+  }
+  for (const suffix of ["/00", "/1", "/11", "/99", "/01/extra", "x", "/"])
+    expect(courseTargetExists(`#/exam/FINAL/x20${suffix}`)).toBe(false);
   await expect(
     assertCourseTarget({} as Page, "progress/NOT_A_PUBLISHED_ID"),
   ).rejects.toThrow("Unknown course target");

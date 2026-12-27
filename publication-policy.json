@@ -7,6 +7,13 @@
   "teacherSourceFilesRedistributable": false,
   "note": "Owner authorization for v0.3.0 Beta permits publication only after successful release gates. MIT covers original software; CC BY 4.0 covers original authored educational expression. No rights are granted to excluded teacher PDFs, control-work photos, personal data or third-party materials.",
   "reviewedImageHashes": [],
+  "reviewedPublicPdf": {
+    "path": "public/print/cflos-a4-v2.pdf",
+    "sha256": "5d957549a5e80b2ed609477ae5aa86f7ef7735f4639210f0a51397fc85c2639e",
+    "author": "CFLOS",
+    "license": "CC-BY-4.0",
+    "scope": "Original two-page A4 formula sheet supplied and authorized by the owner for CFLOS X20; teacher materials remain excluded."
+  },
   "ownerAuthorization": {
     "version": "0.3.0",
     "channel": "Beta",

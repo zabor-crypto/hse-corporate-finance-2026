@@ -1,4 +1,5 @@
 import { FreeTextFeedback } from "./exam/ReadyAnswer";
+import { x20ListRoute, x20RouteFromBlueprint } from "../exam/x20-route";
 import { validProblemSnapshot } from "../storage/progress";
 import { isFreeTextRecord, freeReviewIndices } from "../exam/ready-answer";
 import { transferEvidence, reasoningStatus } from "../storage/progress";
@@ -157,6 +158,9 @@ export function ProgressView({
           />
         </label>
       </div>
+      <p><Link to={x20RouteFromBlueprint(data.exam?.paper?.blueprint.id) ?? x20ListRoute}>
+        Экзаменационные варианты · сохранённые работы
+      </Link></p>
       {status && (
         <p role="status" className="notice">
           {status}

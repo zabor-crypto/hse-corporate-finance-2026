@@ -18,6 +18,9 @@ test("X20 list, direct addresses, print sheet and unknown variant", async ({ pag
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { name: "Экзаменационные варианты" })).toBeVisible();
   await noPageOverflow(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => document.documentElement.clientWidth + 1),
+  );
   for (const paper of x20Papers) {
     await expect(main.locator(`a[href="#/exam/FINAL/x20/${paper.id.slice(-2)}"]`).first()).toBeVisible();
   }

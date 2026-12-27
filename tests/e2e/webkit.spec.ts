@@ -24,6 +24,9 @@ test("Safari-like WebKit completes and restores X20 variant 10", async ({page}) 
   await page.goto("#/exam/FINAL/x20");
   await expect(page.getByRole("heading", { name: "Экзаменационные варианты" })).toBeVisible();
   await noPageOverflow(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    await page.evaluate(() => document.documentElement.clientWidth + 1),
+  );
   await exerciseX20Paper(page, "10", true);
 });
 test("Safari-like WebKit mobile renders liquidity math and readable lesson", async ({

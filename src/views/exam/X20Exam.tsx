@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Problem } from "../../content/types";
 import type { AnswerRecord, Draft, ExamSession, Progress } from "../../storage/progress";
 import { Link } from "../../components/Common";
@@ -20,6 +20,32 @@ const numberFor = (paper: X20Paper) => paper.id.slice(-2);
 const routeFor = (paper: X20Paper) => `${listRoute}/${numberFor(paper)}`;
 const points = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" });
+
+// Acknowledgement lives for the browser document, across hash-route mounts.
+// A full reload instead reads the canonical persisted progress.
+type SubmissionState = { status: "idle" | "saving" | "error"; error?: string };
+const idleSubmission: SubmissionState = { status: "idle" };
+const submissions = new Map<string, SubmissionState>();
+const submissionListeners = new Set<() => void>();
+let submissionRevision = 0;
+function readSubmission(sessionId: string): SubmissionState {
+  return submissions.get(sessionId) ?? idleSubmission;
+}
+function writeSubmission(sessionId: string, value: SubmissionState) {
+  if (value.status === "idle") submissions.delete(sessionId);
+  else submissions.set(sessionId, value);
+  submissionRevision++;
+  submissionListeners.forEach(listener => listener());
+}
+const subscribeSubmissions = (listener: () => void) => {
+  submissionListeners.add(listener);
+  return () => { submissionListeners.delete(listener); };
+};
+const getSubmissionRevision = () => submissionRevision;
+const confirmedFinished = (session: ExamSession) =>
+  Boolean(session.finishedAt && readSubmission(session.id).status === "idle");
+const sessionLabel = (session: ExamSession) =>
+  readSubmission(session.id).status !== "idle" ? "Открыть" : confirmedFinished(session) ? "Разбор" : "Продолжить";
 
 type Update = (fn: (p: Progress) => Progress) => void;
 interface Props {
@@ -45,8 +71,9 @@ function restore(paper: X20Paper, session: ExamSession, update: Update) {
 
 function StateNotice({ session, paper, data }: {session: ExamSession; paper: X20Paper; data: Progress}) {
   const counts = x20ProgressCounts(session, paper, data);
+  const status = readSubmission(session.id).status;
   return <p className="x20-status">
-    {session.finishedAt ? "Сдано" : "В работе"} · Заполнено {counts.filled} из 20
+    {status === "saving" ? "Сохраняется результат" : status === "error" ? "Сохранение результата не подтверждено" : session.finishedAt ? "Сдано" : "В работе"} · Заполнено {counts.filled} из 20
     {counts.partial > 0 && ` · Неполных: ${counts.partial}`}
   </p>;
 }
@@ -62,7 +89,7 @@ function X20List({ data, update }: Pick<Props, "data" | "update">) {
       {x20Papers.map(paper => {
         const sessions = x20Sessions(data, paper.id);
         const session = sessions[0];
-        const label = session ? session.finishedAt ? "Разбор" : "Продолжить" : "Начать";
+        const label = session ? sessionLabel(session) : "Начать";
         return <section className="panel x20-list-card" key={paper.id}>
           <h2>{paper.title}</h2>
           {session ? <StateNotice session={session} paper={paper} data={data} /> : <p>Ещё не начат · Заполнено 0 из 20</p>}
@@ -71,7 +98,7 @@ function X20List({ data, update }: Pick<Props, "data" | "update">) {
               {label} · {paper.title}
             </Link>
           </div>
-          {session?.finishedAt && (repeat === paper.id ? <div className="x20-repeat">
+          {session && confirmedFinished(session) && (repeat === paper.id ? <div className="x20-repeat">
             <p>Создать новую попытку с теми же условиями? Разбор останется в истории.</p>
             <div className="row">
               <Link className="button" to={routeFor(paper)} onClick={() => start(paper,update)}>Начать новую попытку</Link>
@@ -82,7 +109,7 @@ function X20List({ data, update }: Pick<Props, "data" | "update">) {
             <summary>История попыток</summary>
             <ul>{sessions.slice(1).map(saved => <li key={saved.id}>
               <Link to={routeFor(paper)} onClick={() => restore(paper, saved, update)}>
-                {saved.finishedAt ? "Разбор" : "Продолжить"} · {date.format(new Date(saved.startedAt))}
+                {sessionLabel(saved)} · {date.format(new Date(saved.startedAt))}
               </Link>
             </li>)}</ul>
           </details>}
@@ -93,6 +120,7 @@ function X20List({ data, update }: Pick<Props, "data" | "update">) {
 }
 
 export default function X20Exam({ number, data, update, saveUpdate, getCurrent, returnScroll }: Props) {
+  useSyncExternalStore(subscribeSubmissions, getSubmissionRevision, getSubmissionRevision);
   const paper = number ? x20Paper(number) : undefined;
   const active = paper && data.exam?.paper?.blueprint.id === paper.id ? data.exam : undefined;
   const preferred = paper ? x20Sessions(data, paper.id)[0] : undefined;
@@ -115,7 +143,7 @@ export default function X20Exam({ number, data, update, saveUpdate, getCurrent, 
     <p>20 заданий; автоматический балл за выбор и расчёты — из 18. Два открытых вопроса проверяются по отдельной рубрике.</p>
     {data.exam && !data.exam.finishedAt && <p>Текущая незавершённая работа сохранится вместе с черновиками.</p>}
     <button className="button" type="button" onClick={() => archived ? restore(paper, archived, update) : start(paper, update)}>
-      {archived ? archived.finishedAt ? "Открыть сохранённый разбор" : "Продолжить сохранённую работу" : `Начать вариант ${numberFor(paper)}`}
+      {archived ? readSubmission(archived.id).status !== "idle" ? "Открыть сохранение результата" : confirmedFinished(archived) ? "Открыть сохранённый разбор" : "Продолжить сохранённую работу" : `Начать вариант ${numberFor(paper)}`}
     </button>
     <p><Link to={listRoute}>К списку экзаменационных вариантов</Link></p>
   </section>;
@@ -146,9 +174,7 @@ function Navigation({ states, index, move, count }: {
 function X20Active({ paper, session, data, update, saveUpdate, getCurrent, returnScroll }: Omit<Props,"number"> & {paper: X20Paper; session: ExamSession}) {
   const [confirmation, setConfirmation] = useState<ReturnType<typeof x20ProgressCounts> | null>(null);
   const [pending, setPending] = useState<{key: string; draft: Draft} | null>(null);
-  const [submissionState, setSubmissionState] = useState<"idle" | "saving" | "error">("idle");
-  const [submissionError, setSubmissionError] = useState("");
-  const writing = useRef(false);
+  const submission = readSubmission(session.id);
   const index = Math.min(session.questionIndex ?? 0, session.problemIds.length - 1);
   const p = paper.problems[index];
   const compatible = compatibleX20Session(session, paper);
@@ -179,16 +205,13 @@ function X20Active({ paper, session, data, update, saveUpdate, getCurrent, retur
     update(data => data.exam?.id === session.id ? { ...data, exam: { ...data.exam, questionIndex: position } } : data);
   };
   const submit = () => {
-    if (writing.current) return;
+    if (readSubmission(session.id).status === "saving") return;
     if (!saveUpdate) {
-      setSubmissionError("Постоянное хранилище недоступно. Экспортируйте прогресс и повторите сохранение.");
-      setSubmissionState("error");
+      writeSubmission(session.id, { status: "error", error: "Постоянное хранилище недоступно. Экспортируйте прогресс и повторите сохранение." });
       return;
     }
     flushPendingDrafts("grade");
-    writing.current = true;
-    setSubmissionState("saving");
-    setSubmissionError("");
+    writeSubmission(session.id, { status: "saving" });
     setConfirmation(null);
     setPending(null);
     const stamp = new Date().toISOString();
@@ -201,21 +224,19 @@ function X20Active({ paper, session, data, update, saveUpdate, getCurrent, retur
       if (!completed.exam?.finishedAt) throw new Error("Не удалось согласовать записи работы. Экспортируйте прогресс.");
       return completed;
     }).then(() => {
-      writing.current = false;
-      setSubmissionState("idle");
+      writeSubmission(session.id, idleSubmission);
     }, error => {
-      writing.current = false;
-      setSubmissionError(error instanceof Error ? error.message : "Запись не завершена.");
-      setSubmissionState("error");
+      writeSubmission(session.id, { status: "error", error: error instanceof Error ? error.message : "Запись не завершена." });
     });
   };
-  if (submissionState !== "idle") return <section className="panel">
+  if (submission.status !== "idle") return <section className="panel">
     <h1>{paper.title} · сдача работы</h1>
-    {submissionState === "saving" ? <p role="status">Сохраняется результат. Дождитесь подтверждения записи.</p> : <>
-      <p role="alert">Сохранение результата не подтверждено. {submissionError}</p>
+    {submission.status === "saving" ? <p role="status">Сохраняется результат. Дождитесь подтверждения записи.</p> : <>
+      <p role="alert">Сохранение результата не подтверждено. {submission.error}</p>
       <button type="button" className="button" onClick={submit}>Повторить сохранение результата</button>
       <p><Link to="progress/FINAL">Экспортировать прогресс</Link></p>
     </>}
+    <p><Link to={listRoute}>К списку вариантов</Link></p>
   </section>;
   if (session.finishedAt) return <Result {...{paper,session,data,update,saveUpdate,index,move}}/>;
   if (!compatible || !p) return <section className="panel">
@@ -301,7 +322,7 @@ function Result({paper,session,data,update,saveUpdate,index,move}:{
   const nextMistake = session.problemIds.findIndex((id,i)=>i>index && state(id)==="error");
   const firstMistake = session.problemIds.findIndex(id=>state(id)==="error");
   const following = [...x20Papers.slice(Number(numberFor(paper))),...x20Papers.slice(0,Number(numberFor(paper))-1)]
-    .find(candidate => !x20Sessions(data,candidate.id).some(s=>s.finishedAt));
+    .find(candidate => !x20Sessions(data,candidate.id).some(confirmedFinished));
   const openTheory = (targetRoute:string, problemId:string) => {
     const returnContext = { route: routeFor(paper), targetRoute, problemId, scrollY: window.scrollY };
     update(state=>{

@@ -3,6 +3,7 @@
 .x20-list-card h2 { margin-top: 0; }
 .x20-list-card .button { white-space: normal; }
 .x20-history { margin-top: 1rem; }
+.x20-repeat { margin-top: 1rem; }
 .x20-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
 .x20-navigation { margin-bottom: 1rem; }
 .x20-navigation button { position: relative; flex-shrink: 0; }

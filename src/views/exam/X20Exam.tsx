@@ -52,6 +52,7 @@ function StateNotice({ session, paper, data }: {session: ExamSession; paper: X20
 }
 
 function X20List({ data, update }: Pick<Props, "data" | "update">) {
+  const [repeat, setRepeat] = useState<string | null>(null);
   return <>
     <h1>Экзаменационные варианты</h1>
     <p>10 вариантов по 20 заданий · 10 вопросов по теории и 10 расчётных задач</p>
@@ -70,6 +71,13 @@ function X20List({ data, update }: Pick<Props, "data" | "update">) {
               {label} · {paper.title}
             </Link>
           </div>
+          {session?.finishedAt && (repeat === paper.id ? <div className="x20-repeat">
+            <p>Создать новую попытку с теми же условиями? Разбор останется в истории.</p>
+            <div className="row">
+              <Link className="button" to={routeFor(paper)} onClick={() => start(paper,update)}>Начать новую попытку</Link>
+              <button type="button" className="button outline" onClick={() => setRepeat(null)}>Отмена</button>
+            </div>
+          </div> : <button type="button" className="button outline x20-repeat" onClick={() => setRepeat(paper.id)}>Повторить · {paper.title}</button>)}
           {sessions.length > 1 && <details className="x20-history">
             <summary>История попыток</summary>
             <ul>{sessions.slice(1).map(saved => <li key={saved.id}>
@@ -87,20 +95,22 @@ function X20List({ data, update }: Pick<Props, "data" | "update">) {
 export default function X20Exam({ number, data, update, saveUpdate, getCurrent, returnScroll }: Props) {
   const paper = number ? x20Paper(number) : undefined;
   const active = paper && data.exam?.paper?.blueprint.id === paper.id ? data.exam : undefined;
-  const archived = paper && !active ? x20Sessions(data, paper.id)[0] : undefined;
+  const preferred = paper ? x20Sessions(data, paper.id)[0] : undefined;
+  const archived = preferred && (!active || (!active.finishedAt && preferred.finishedAt)) ? preferred : undefined;
   const archivedId = archived?.id;
+  const archivedFinished = archived?.finishedAt;
   useEffect(() => {
     if (!paper || !archivedId) return;
     flushPendingDrafts("navigation");
     update(state => restoreX20Session(state, paper.id, archivedId));
-  }, [paper, archivedId, update]);
+  }, [paper, archivedId, archivedFinished, update]);
   if (number === undefined) return <X20List data={data} update={update}/>;
   if (!paper) return <section className="panel">
     <h1>Вариант недоступен</h1>
     <p>Выберите номер от 01 до 10.</p>
     <Link className="button" to={listRoute}>К списку экзаменационных вариантов</Link>
   </section>;
-  if (!active) return <section className="panel">
+  if (!active || archived) return <section className="panel">
     <h1>{paper.title}</h1>
     <p>20 заданий; автоматический балл за выбор и расчёты — из 18. Два открытых вопроса проверяются по отдельной рубрике.</p>
     {data.exam && !data.exam.finishedAt && <p>Текущая незавершённая работа сохранится вместе с черновиками.</p>}

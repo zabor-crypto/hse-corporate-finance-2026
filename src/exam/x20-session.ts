@@ -35,10 +35,15 @@ function archivedCandidates(data: Progress, paperId: string) {
 /** Imported active exams are also retained inside the established import archive. */
 export function x20Sessions(data: Progress, paperId: string): ExamSession[] {
   const active = data.exam?.paper?.blueprint.id === paperId ? data.exam : null;
-  const archived = [...archivedCandidates(data, paperId).values()].map(entry => entry.session)
+  const candidates = archivedCandidates(data, paperId);
+  const archived = [...candidates.values()].map(entry => entry.session)
     .filter(session => session.id !== active?.id)
     .sort((a,b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  return active ? [active, ...archived] : archived;
+  const completion = active && candidates.get(active.id);
+  // Import merges immutable submitted records but can leave the old, unfinished
+  // active session in place. Recover only a matching, completely evidenced result.
+  const recovered = active && !active.finishedAt && completion && completion.rank >= 2 ? completion.session : active;
+  return recovered ? [recovered, ...archived] : archived;
 }
 
 function archiveCurrent(data: Progress, archives = data.archives) {
@@ -47,8 +52,9 @@ function archiveCurrent(data: Progress, archives = data.archives) {
 }
 
 export function restoreX20Session(data: Progress, paperId: string, id: string): Progress {
-  if (data.exam?.id === id) return data;
   const candidate = archivedCandidates(data, paperId).get(id);
+  if (data.exam?.id === id &&
+      (data.exam.finishedAt || !candidate || candidate.rank < 2)) return data;
   if (!candidate) return data;
   const { session, index } = candidate;
   const archive = data.archives[index] as {kind?: unknown};

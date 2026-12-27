@@ -87,6 +87,18 @@ describe("X20 independent fixed sessions", () => {
     expect(restoreX20Session(finishedImport,paper.id,"first").exam?.finishedAt).toBe(at);
   });
 
+  it("recovers coherently submitted records imported for the currently active unfinished session", () => {
+    const old=startX20Session(blankProgress(),paper,"first",at);
+    const finished=submitX20Session(old,paper,"first",at);
+    const combined=mergeProgress(old,finished);
+    expect(combined.exam?.finishedAt).toBeUndefined();
+    expect(x20Sessions(combined,paper.id)[0].finishedAt).toBe(at);
+    const restored=restoreX20Session(combined,paper.id,"first");
+    expect(restored.exam?.finishedAt).toBe(at);
+    expect(restored.answers).toHaveLength(20);
+    expect(validProgress(restored)).toBe(true);
+  });
+
   it("submits exactly 18 objective points and two free answers, preserving a full snapshot and deduplicating repeated submit", () => {
     let data=startX20Session(blankProgress(),paper,"first",at);
     const session=data.exam!;

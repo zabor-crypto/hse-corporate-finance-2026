@@ -65,6 +65,18 @@ test("full objective marks leave the unanswered text visible as one skip", () =>
   });
 });
 
+test("numeric completion checks syntax without grading the answer", () => {
+  const draft = (answer: string) => ({
+    selected: [], values: { answer }, units: { answer: "percentage-point" },
+  });
+  for (const raw of ["abc", "--", "12,,5", "1e999"]) {
+    expect(readyAnswerComplete(savings, draft(raw))).toBe(false);
+    expect(hasReadyResponse(savings, draft(raw))).toBe(true);
+  }
+  for (const raw of ["0", "−1,25", "1 000", "2e-2"])
+    expect(readyAnswerComplete(savings, draft(raw))).toBe(true);
+});
+
 test("partial fields retain their weights, and missing input is distinct from a wrong answer", () => {
   const unitOnly = { selected: [], values: {}, units: { answer: "percentage-point" } };
   const numberOnly = { selected: [], values: { answer: "0,15" } };

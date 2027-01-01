@@ -14,6 +14,12 @@ describe("Investment decisions — independent goldens and timing",()=>{
  it("uses separate MIRR finance and reinvestment rates",()=>{expect(mirr([-100,20,-60,50,70],.05,.08)).toBeCloseTo(-.008572677130686831,10);expect(mirr([-100,20,-60,50,70],.05,.08)).not.toBeCloseTo(mirr([-100,20,-60,50,70],.08,.05),8);});
  it("r0 is an undiscounted sum, and r/g domain is explicit",()=>{expect(npv([-100,40,40,40],0)).toBe(20);expect(annuityFactor(0,5)).toBe(5);expect(()=>levelPerpetuity(10,0)).toThrow();expect(()=>growingPerpetuity(10,.05,.05)).toThrow();expect(()=>npv([-100,50,50],-1)).toThrow();expect(()=>npv([-100,50,50],.1,{firstPeriod:1,firstCashFlow:10,growth:0})).toThrow();});
  it("does not interpolate one-off terminal NWC and warns after reversal",()=>{expect(payback([-100,10,10,90],{uniformWithinPeriod:true,terminalPeriods:[3]})).toMatchObject({firstEndPeriod:3,interpolatedPeriod:null});expect(payback([-100,10,10,10]).status).toBe("not-recovered");expect(payback([-100,200,-150])).toMatchObject({firstEndPeriod:1,laterDeficit:true});expect(payback([-100,60,60],{uniformWithinPeriod:true}).interpolatedPeriod).toBeCloseTo(1+40/60);});
+ it("produces repeat chains within the supported NPV horizon", () => {
+   const cycle = [-100, 60, 60];
+   expect(npv(repeatChain(cycle, 64), 0)).toBe(640);
+   expect(() => repeatChain(cycle, 66)).toThrow(/64/);
+   expect(() => repeatChain(cycle, 63)).toThrow(/полных/);
+ });
  it("agrees EAA and full repeat-chain rankings under declared comparable repeated service",()=>{const a=[-950,300,300,300,300,300],b=[-450,300,300];const ea=equivalentAnnualValue(npv(a,.15),.15,5),eb=equivalentAnnualValue(npv(b,.15),.15,2);expect(ea).toBeCloseTo(16.6002251,6);expect(eb).toBeCloseTo(23.1976744,6);expect(npv(repeatChain(b,10),.15)).toBeGreaterThan(npv(repeatChain(a,10),.15));expect(()=>repeatChain(b,3)).toThrow();expect(()=>repeatChain(b,100000000)).toThrow();});
  it("matches real and nominal models period by period",()=>{expect(nominalRate(.15,.1)).toBeCloseTo(.265,12);const cf=[-10,3,3,3,3,3];expect(npv(nominalCashFlows(cf,.1),nominalRate(.15,.1))).toBeCloseTo(npv(cf,.15),11);});
  it("compares declared capital-only replacement service consistently",()=>{const choices=replacementCosts(1500,[1300,1100,800,400],.15);expect(choices.reduce((a,b)=>a.equivalentAnnualCost<b.equivalentAnnualCost?a:b).life).toBe(2);});

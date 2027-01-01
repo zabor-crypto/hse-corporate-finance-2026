@@ -123,3 +123,25 @@ test("only an exactly reconstructible older composition receives a percentage", 
     objectiveCount: null, score: null,
   });
 });
+
+test("import finishes the same course check even when skipped questions have no records", () => {
+  const local = { ...blankProgress(), exam: { ...session, finishedAt: undefined, questionIndex: 2 } };
+  const remote = { ...blankProgress(), exam: session, answers: [correctRate()] };
+  const merged = mergeProgress(local, remote);
+  expect(merged.exam).toMatchObject({ finishedAt: timestamp, questionIndex: 2 });
+  expect(validProgress(merged)).toBe(true);
+  expect(mergeProgress(merged, remote).answers).toHaveLength(1);
+  const other = { ...session, id: "another" };
+  expect(mergeProgress(local, { ...remote, exam: other }).exam).toEqual(local.exam);
+  const changed = { ...session, versions: { ...session.versions, [savings.id]: "other" } };
+  expect(mergeProgress(local, { ...remote, exam: changed }).exam).toEqual(local.exam);
+});
+
+test("regular exam recovery requires a matching record for every issued question", () => {
+  const exam: ExamSession = { ...session, courseCheck: undefined, writtenProblemIds: undefined };
+  const local = { ...blankProgress(), exam: { ...exam, finishedAt: undefined } };
+  const remote = { ...blankProgress(), exam, answers: [correctRate()] };
+  expect(mergeProgress(local, remote).exam?.finishedAt).toBeUndefined();
+  const answers = issued.map(p => attempt(p, { selected: [], values: {} }));
+  expect(mergeProgress(local, { ...remote, answers }).exam?.finishedAt).toBe(timestamp);
+});

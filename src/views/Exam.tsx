@@ -613,6 +613,11 @@ export function Exam({
   const finish = (confirmed = false) => {
     const latest = snapshot();
     if (latest.exam?.id !== session.id || latest.exam.finishedAt) return;
+    const answerIds = new Set(latest.answers.map(answer => answer.id));
+    if (session.problemIds.some(id => answerIds.has(`${session.id}:${id}`))) {
+      setError("В истории уже есть ответы этой попытки. Повторная сдача отменена. Импортируйте завершённую попытку или начните новую.");
+      return;
+    }
     const draftFor = (q: Problem) => latest.drafts[`exam:${session.id}:${q.id}@${q.version}`];
     const filled = bank.filter(q => readyAnswerComplete(q, draftFor(q))).length;
     if (!session.paper && !isCourseCheck && filled < bank.length) {

@@ -1,6 +1,7 @@
 import type { Problem } from '../content/types';
 import type { AnswerRecord, Draft, ExamSession, Mode, Progress } from '../storage/progress';
 import { latestReasoningReview } from '../storage/progress';
+import { parseNumeric } from '../engine/grading';
 import { assessedStages, gradeAttempt } from '../engine/grading/attempt';
 export type ReadyProblem = Problem & {answerFormat?: 'free-text'};
 export const FREE_TEXT_PROTOCOL = 'ready-free-text-v1';
@@ -11,7 +12,7 @@ export function readyAnswerComplete(p: Problem, d: Draft | undefined, mode: Mode
   if (!d) return false;
   if (isFreeTextProblem(p)) return !!d.values.reasoning?.trim();
   if (p.options) return d.selected.length > 0;
-  return assessedStages(p, mode).every(s => !!d.values[s.id]?.trim() && !!d.units?.[s.id]);
+  return assessedStages(p, mode).every(s => parseNumeric(d.values[s.id] ?? '') !== null && !!d.units?.[s.id]);
 }
 
 /** A workpad note or a unit on its own is still an unanswered question. */

@@ -71,3 +71,22 @@ test("expanded decision mock accepts independently frozen final answers and pres
  const exported=await exportProgress(page);expect(exported.exam?.paper?.blueprint.id).toBe('T4-MOCK-DECISIONS');expect(exported.exam?.paper?.problemIds).toEqual(session.paper?.problemIds);expect(exported.answers.filter(a=>a.mode==='exam').every(a=>a.objectiveScore===1)).toBe(true);
  await page.screenshot({path:info.outputPath('t4-expanded-result-history.png'),fullPage:true});
 });
+
+test("investment lab clears obsolete results and errors on edit", async ({ page }) => {
+  await go(page, "learn/T4-03");
+  const lab = page.getByRole("region", { name: "Лаборатория инвестиционного решения" });
+  const calculate = lab.getByRole("button", { name: "Рассчитать временную ось" });
+  const rate = lab.getByLabel(/Ставка дисконтирования/);
+  await calculate.click();
+  await expect(lab.getByRole("status")).toContainText("NPV");
+  await rate.fill("abc");
+  await expect(lab.getByRole("status")).toHaveCount(0);
+  await calculate.click();
+  await expect(lab.getByRole("alert")).toBeVisible();
+  await rate.fill("5");
+  await expect(lab.getByRole("alert")).toHaveCount(0);
+  await calculate.click();
+  await expect(lab.getByRole("status")).toContainText("5%");
+  await lab.getByRole("checkbox").check();
+  await expect(lab.getByRole("status")).toHaveCount(0);
+});

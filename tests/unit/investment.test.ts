@@ -13,6 +13,14 @@ describe("Investment decisions — independent goldens and timing",()=>{
  it("does not collapse different gross versus net investment conventions",()=>{expect(netProfitabilityIndex([-100,-50,200],.1)).toBeCloseTo(25/22,10);const operating=[0,50,100],investment=[-100,-80,0];expect(grossInvestmentPI(operating,investment,.1)).not.toBeCloseTo(netProfitabilityIndex([-100,-30,100],.1),8);expect(mirrComponents([100,80,0],[0,50,100],.05,.08)).not.toBeCloseTo(mirr([-100,-30,100],.05,.08),8);});
  it("uses separate MIRR finance and reinvestment rates",()=>{expect(mirr([-100,20,-60,50,70],.05,.08)).toBeCloseTo(-.008572677130686831,10);expect(mirr([-100,20,-60,50,70],.05,.08)).not.toBeCloseTo(mirr([-100,20,-60,50,70],.08,.05),8);});
  it("r0 is an undiscounted sum, and r/g domain is explicit",()=>{expect(npv([-100,40,40,40],0)).toBe(20);expect(annuityFactor(0,5)).toBe(5);expect(()=>levelPerpetuity(10,0)).toThrow();expect(()=>growingPerpetuity(10,.05,.05)).toThrow();expect(()=>npv([-100,50,50],-1)).toThrow();expect(()=>npv([-100,50,50],.1,{firstPeriod:1,firstCashFlow:10,growth:0})).toThrow();});
+ it("recognizes exact recovery despite binary rounding and preserves real deficits", () => {
+   expect(payback([-100, 110], { discountRate: .1, uniformWithinPeriod: true }))
+     .toMatchObject({ status: "recovered", firstEndPeriod: 1, interpolatedPeriod: 1 });
+   expect(payback([-.8, .7, .1]).firstEndPeriod).toBe(2);
+   expect(payback([-1, 1.7, -.7]).laterDeficit).toBe(false);
+   expect(payback([-100, 109.999999], { discountRate: .1 }).status).toBe("not-recovered");
+   expect(payback([-1e-18, 9e-19]).status).toBe("not-recovered");
+ });
  it("does not interpolate one-off terminal NWC and warns after reversal",()=>{expect(payback([-100,10,10,90],{uniformWithinPeriod:true,terminalPeriods:[3]})).toMatchObject({firstEndPeriod:3,interpolatedPeriod:null});expect(payback([-100,10,10,10]).status).toBe("not-recovered");expect(payback([-100,200,-150])).toMatchObject({firstEndPeriod:1,laterDeficit:true});expect(payback([-100,60,60],{uniformWithinPeriod:true}).interpolatedPeriod).toBeCloseTo(1+40/60);});
  it("agrees EAA and full repeat-chain rankings under declared comparable repeated service",()=>{const a=[-950,300,300,300,300,300],b=[-450,300,300];const ea=equivalentAnnualValue(npv(a,.15),.15,5),eb=equivalentAnnualValue(npv(b,.15),.15,2);expect(ea).toBeCloseTo(16.6002251,6);expect(eb).toBeCloseTo(23.1976744,6);expect(npv(repeatChain(b,10),.15)).toBeGreaterThan(npv(repeatChain(a,10),.15));expect(()=>repeatChain(b,3)).toThrow();expect(()=>repeatChain(b,100000000)).toThrow();});
  it("matches real and nominal models period by period",()=>{expect(nominalRate(.15,.1)).toBeCloseTo(.265,12);const cf=[-10,3,3,3,3,3];expect(npv(nominalCashFlows(cf,.1),nominalRate(.15,.1))).toBeCloseTo(npv(cf,.15),11);});

@@ -42,6 +42,7 @@ export interface AnswerRecord {
     assistanceUsed: boolean;
   };
 }
+import { x20RouteFromBlueprint } from "../exam/x20-route";
 import type { PaperSnapshot } from "../curriculum/types";
 import { validPaperSnapshot } from "../curriculum/assembly";
 export interface ExamSession {
@@ -391,6 +392,26 @@ export function saveProgress(storage: StorageLike, data: Progress): boolean {
     return false;
   }
 }
+function mergeExam(current: Progress["exam"], incoming: Progress["exam"], records: Map<string, AnswerRecord>) {
+  if (!current) return incoming;
+  // X20 resolves its own archived candidates in x20Sessions.
+  if (current.finishedAt || !incoming?.finishedAt || x20RouteFromBlueprint(current.paper?.blueprint.id) ||
+      current.id !== incoming.id || current.startedAt !== incoming.startedAt ||
+      current.courseCheck !== incoming.courseCheck || current.paper?.blueprint.id !== incoming.paper?.blueprint.id ||
+      current.problemIds.length !== incoming.problemIds.length ||
+      !current.problemIds.every((id, i) => id === incoming.problemIds[i] && current.versions[id] === incoming.versions[id]))
+    return current;
+
+  // Course checks store only attempted questions. Other exams also record blanks.
+  for (const id of current.problemIds) {
+    const record = records.get(`${current.id}:${id}`);
+    if (!record && current.courseCheck) continue;
+    if (!record || record.mode !== "exam" || record.problemId !== id || record.version !== current.versions[id])
+      return current;
+  }
+  return { ...current, finishedAt: incoming.finishedAt };
+}
+
 export function mergeProgress(current: Progress, incoming: unknown): Progress {
   if (!validProgress(incoming))
     throw new Error(
@@ -439,7 +460,7 @@ export function mergeProgress(current: Progress, incoming: unknown): Progress {
             x.timestamp === e.timestamp,
         ) === i,
     ),
-    exam: current.exam ?? incoming.exam,
+    exam: mergeExam(current.exam, incoming.exam, records),
     archives: [
       ...current.archives,
       // Suppress only byte-identical incoming archive payloads. Distinct audit events remain.
